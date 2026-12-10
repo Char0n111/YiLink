@@ -1,0 +1,86 @@
+# cncp 改写管道的差分测试夹具。
+#
+# 这份配置是**刻意构造**的，每一项都对应现有 PHP 实现里一个容易写错的分支：
+#
+#   - 节点名含单引号（''）      → 手写 YAML 处理曾经漏掉单引号的转义还原
+#   - 节点名含点号、加号、括号   → 通配符转正则时若不先 QuoteMeta 会误匹配
+#   - 行内数组/行内对象的写法    → 逐行解析器要同时维护两条代码路径
+#   - 分组引用被删除的节点       → 成员列表必须同步摘掉，否则 mihomo 起不来
+#   - 规则引用被删除的分组       → 规则必须一起删，否则 "proxy group not found"
+#   - DIALER 型分组（无 proxies）→ 不能假定每个分组都有成员列表
+#
+# 改这份文件时必须同步重新生成 expected.json，否则测试会用旧基准比对新输入。
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+
+proxies:
+  - name: "香港 01 | 1x"
+    type: ss
+    server: hk1.example.com
+    port: 443
+    cipher: aes-256-gcm
+    password: secret1
+  - name: "香港 02 [倍率 2.0]"
+    type: vmess
+    server: hk2.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    alterId: 0
+    servername: hk2.example.com
+  - name: "美国 01 (流媒体)"
+    type: trojan
+    server: us1.example.com
+    port: 8443
+    password: secret2
+    sni: us1.example.com
+  - name: "日本 01's 节点"
+    type: ss
+    server: jp1.example.com
+    port: 443
+    cipher: chacha20-ietf-poly1305
+    password: secret3
+  - name: "过期 剩余 3 天"
+    type: ss
+    server: exp.example.com
+    port: 443
+    cipher: aes-256-gcm
+    password: secret4
+  - name: "剩余流量：100GB"
+    type: ss
+    server: info1.example.com
+    port: 443
+    cipher: aes-256-gcm
+    password: secret5
+
+proxy-groups:
+  - name: "节点选择"
+    type: select
+    proxies: ["香港 01 | 1x", "香港 02 [倍率 2.0]", "美国 01 (流媒体)", "日本 01's 节点", "过期 剩余 3 天", "剩余流量：100GB", DIRECT]
+  - name: "自动选择"
+    type: url-test
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+    proxies:
+      - "香港 01 | 1x"
+      - "香港 02 [倍率 2.0]"
+      - "美国 01 (流媒体)"
+      - "日本 01's 节点"
+  - name: "流媒体"
+    type: select
+    proxies: ["美国 01 (流媒体)", "节点选择", DIRECT]
+  - name: "香港节点"
+    type: select
+    proxies: ["香港 01 | 1x", "香港 02 [倍率 2.0]"]
+  - name: "直连"
+    type: select
+    proxies: [DIRECT, REJECT]
+
+rules:
+  - DOMAIN-SUFFIX,netflix.com,流媒体
+  - DOMAIN-SUFFIX,hbo.com,流媒体
+  - DOMAIN-SUFFIX,hk.example.com,香港节点
+  - GEOIP,CN,DIRECT
+  - MATCH,节点选择

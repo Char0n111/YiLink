@@ -1,0 +1,11 @@
+name: cncp_sdk
+description: 依链客户端接入协议（cncp/v1）的最小 Dart SDK：登录、取配置、解密。
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  dio: ^5.7.0
+  cryptography: ^2.7.0

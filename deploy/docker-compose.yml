@@ -1,0 +1,19 @@
+services:
+  cncp-server:
+    build:
+      context: ../server-core
+      dockerfile: ../deploy/Dockerfile
+    image: cncp-community:latest
+    container_name: cncp-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      CNCP_ADDR: ":8080"
+      CNCP_DB: "/data/cncp.db"
+      CNCP_SITE_URL: "${SITE_URL:-http://localhost:8080}"
+    volumes:
+      - cncp-data:/data
+
+volumes:
+  cncp-data:

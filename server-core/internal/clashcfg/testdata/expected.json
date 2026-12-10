@@ -1,0 +1,31 @@
+{
+    "note": "由现有 PHP 实现（ProxyFilter.php）产出，Go 实现必须与之行为一致。",
+    "options": {
+        "excluded": [
+            "过期",
+            "*流量*"
+        ],
+        "groupRenames": {
+            "香港节点": "HK",
+            "自动选择": "自动"
+        },
+        "deletedGroups": [
+            "直连"
+        ],
+        "nodeName": {
+            "prefix": "[CUPZZ] ",
+            "suffix": "",
+            "rules": {
+                "[*]": "",
+                "01 |": "01"
+            },
+            "servers": {
+                "hk1.example.com": "node1.mydomain.com",
+                "us*.example.com": "node2.mydomain.com"
+            },
+            "rewrite_hosts": true
+        }
+    },
+    "removedProxies": 2,
+    "rewritten": "# cncp 改写管道的差分测试夹具。\n#\n# 这份配置是**刻意构造**的，每一项都对应现有 PHP 实现里一个容易写错的分支：\n#\n#   - 节点名含单引号（''）      → 手写 YAML 处理曾经漏掉单引号的转义还原\n#   - 节点名含点号、加号、括号   → 通配符转正则时若不先 QuoteMeta 会误匹配\n#   - 行内数组/行内对象的写法    → 逐行解析器要同时维护两条代码路径\n#   - 分组引用被删除的节点       → 成员列表必须同步摘掉，否则 mihomo 起不来\n#   - 规则引用被删除的分组       → 规则必须一起删，否则 \"proxy group not found\"\n#   - DIALER 型分组（无 proxies）→ 不能假定每个分组都有成员列表\n#\n# 改这份文件时必须同步重新生成 expected.json，否则测试会用旧基准比对新输入。\n\nmixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\n\nproxies:\n  - name: '[CUPZZ]香港 01 1x'\n    type: ss\n    server: 'node1.mydomain.com'\n    port: 443\n    cipher: aes-256-gcm\n    password: secret1\n  - name: '[CUPZZ]香港 02 '\n    type: vmess\n    server: hk2.example.com\n    port: 443\n    uuid: 11111111-2222-3333-4444-555555555555\n    alterId: 0\n    servername: hk2.example.com\n  - name: '[CUPZZ]美国 01 (流媒体)'\n    type: trojan\n    server: 'node2.mydomain.com'\n    port: 8443\n    password: secret2\n    sni: 'node2.mydomain.com'\n  - name: '[CUPZZ]日本 01''s 节点'\n    type: ss\n    server: jp1.example.com\n    port: 443\n    cipher: chacha20-ietf-poly1305\n    password: secret3\nproxy-groups:\n  - name: \"节点选择\"\n    type: select\n    proxies: ['[CUPZZ]香港 01 1x', '[CUPZZ]香港 02 ', '[CUPZZ]美国 01 (流媒体)', '[CUPZZ]日本 01''s 节点', DIRECT]\n  - name: '自动'\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    proxies:\n      - '[CUPZZ]香港 01 1x'\n      - '[CUPZZ]香港 02 '\n      - '[CUPZZ]美国 01 (流媒体)'\n      - '[CUPZZ]日本 01''s 节点'\n  - name: \"流媒体\"\n    type: select\n    proxies: ['[CUPZZ]美国 01 (流媒体)', \"节点选择\", DIRECT]\n  - name: 'HK'\n    type: select\n    proxies: ['[CUPZZ]香港 01 1x', '[CUPZZ]香港 02 ']\nrules:\n  - DOMAIN-SUFFIX,netflix.com,流媒体\n  - DOMAIN-SUFFIX,hbo.com,流媒体\n  - 'DOMAIN-SUFFIX,hk.example.com,HK'\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n"
+}
