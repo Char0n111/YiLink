@@ -93,17 +93,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/log", h.handleClientLog)
 
 
-	// ===========================================================================
-	// 测速机（站长自己的那台 Linux）用的两条接口
-	// ===========================================================================
-	// 它们**不属于 cncp/v1 客户端协议**：客户端不会调用，也不该知道存在。
-	// 鉴权用的是后台生成的独立令牌（speedtest_token），不是客户端会话、
-	// 也不是管理员口令 —— 那台电脑放在家里，被翻出来时不该等于后台账号泄露。
-	//
-	//   GET  /plan    现在该不该跑、几点跑、最近一轮是什么时候
-	//   POST /report  一轮结果（每个节点：平均/最大速度、下载量、耗时）
-	mux.HandleFunc("GET /api/v1/speedtest/plan", h.handleSpeedtestPlan)
-	mux.HandleFunc("POST /api/v1/speedtest/report", h.handleSpeedtestReport)
 
 	// 公开订阅链接 `/s/{slug}`。
 	//
@@ -812,70 +801,6 @@ func (h *Handler) handleClientLog(writer http.ResponseWriter, request *http.Requ
 }
 
 /* ------------------------------------------------------- 测速机（对外接口） */
-
-// handleSpeedtestPlan 返回"现在该不该跑测速"。
-//
-// 时间由**服务端**算（站长要求）：测速机不需要自己理解班次，只看 Due，
-// 也就不受那台电脑时区/时间不准的影响。
-func (h *Handler) handleSpeedtestPlan(writer http.ResponseWriter, request *http.Request) {
-	if !h.service.speedtestTokenMatches(bearerToken(request)) {
-		WriteError(writer, Fail(CodeUnauthorized))
-
-		return
-	}
-
-	WriteOK(writer, h.service.SpeedtestPlan(time.Now()))
-}
-
-// handleSpeedtestReport 收下一轮测速结果。
-func (h *Handler) handleSpeedtestReport(writer http.ResponseWriter, request *http.Request) {
-	if !h.service.speedtestTokenMatches(bearerToken(request)) {
-		WriteError(writer, Fail(CodeUnauthorized))
-
-		return
-	}
-
-	payload, ok := h.readJSONLimit(writer, request, maxReportBody)
-	if !ok {
-		return
-	}
-
-	report := SpeedtestReport{
-		Slot:       stringValue(payload, "slot"),
-		Agent:      stringValue(payload, "agent"),
-		Note:       stringValue(payload, "note"),
-		StartedAt:  intValue(payload, "startedAt"),
-		FinishedAt: intValue(payload, "finishedAt"),
-	}
-
-	if raw, ok := payload["samples"].([]any); ok {
-		for _, item := range raw {
-			entry, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-
-			report.Samples = append(report.Samples, SpeedtestSampleInput{
-				Name:       stringValue(entry, "name"),
-				Endpoint:   stringValue(entry, "endpoint"),
-				AvgBps:     intValue(entry, "avgBps"),
-				MaxBps:     intValue(entry, "maxBps"),
-				Bytes:      intValue(entry, "bytes"),
-				DurationMS: intValue(entry, "durationMs"),
-				LatencyMS:  intValue(entry, "latencyMs"),
-			})
-		}
-	}
-
-	accepted, err := h.service.RecordSpeedtestReport(report, time.Now())
-	if err != nil {
-		h.writeError(writer, err)
-
-		return
-	}
-
-	WriteOK(writer, map[string]any{"accepted": accepted, "serverTime": time.Now().Unix()})
-}
 
 // bearerToken 取 Authorization: Bearer <token>。
 func bearerToken(request *http.Request) string {
