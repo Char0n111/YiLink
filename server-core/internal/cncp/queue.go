@@ -52,7 +52,7 @@ func (s *Service) MaxOnlineConnections() int {
 
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < 0 {
-		slog.Warn("max_online_connections 不是合法数字，已按不限处理", "value", raw)
+		slog.Warn("invalid max_online_connections number; treating as unlimited", "value", raw)
 
 		return 0
 	}
@@ -139,7 +139,7 @@ func (s *Service) AdmitToOnline(session *Session, now time.Time) *APIError {
 
 	users, err := s.store.OnlineUsers(now.Add(-onlineWindow).Unix(), now.Format("2006-01-02"))
 	if err != nil {
-		slog.Warn("统计在线人数失败，本次放行", "error", err)
+		slog.Warn("online-count tracking failed; allowing this request", "error", err)
 
 		return nil
 	}
@@ -163,7 +163,7 @@ func (s *Service) AdmitToOnline(session *Session, now time.Time) *APIError {
 	position := s.connectQueue.enqueue(deviceID)
 	waiting := s.connectQueue.size()
 
-	slog.Info("在线人数已满，设备进入排队",
+	slog.Info("online capacity full; device queued",
 		"device", deviceID, "account", session.Account.AccountID,
 		"online", online, "limit", limit, "position", position, "waiting", waiting)
 

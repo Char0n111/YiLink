@@ -147,7 +147,7 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 		// ⚠️ 判据是 `MailSwitchOn()`（只看总开关）而**不是** `MailConfigured()`：
 		// 后者在"总开关关着"时也是 false，会把"主动下架邮件功能"误判成
 		// "配置写错了"，于是注册被连带拒掉 —— 那个坑实测踩过。
-		slog.Error("注册要求邮箱验证，但邮件配置不完整，已拒绝注册")
+		slog.Error("registration requires e-mail verification but mail config is incomplete; registration rejected")
 
 		return "", FailWith(CodeForbidden,
 			"本站要求邮箱验证后才能注册，但邮件服务当前不可用。"+
@@ -174,7 +174,7 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 		return "", Wrap(CodeInternalError, err)
 	}
 
-	slog.Info("账号已创建", "account", accountID, "ip", request.IP, "invited", inviteCode != "")
+	slog.Info("account created", "account", accountID, "ip", request.IP, "invited", inviteCode != "")
 
 	s.grantFreePlan(accountID)
 
@@ -208,7 +208,7 @@ func (s *Service) grantFreePlan(accountID string) {
 
 	plan, err := s.store.PlanByName(name)
 	if err != nil {
-		slog.Warn("注册送套餐：找不到套餐模板，本次不发",
+		slog.Warn("signup-plan: plan template not found; plan not granted",
 			"plan", name, "account", accountID,
 			"hint", "在「站点设置 → 注册送套餐」里改成现有的模板名，或留空关闭")
 
@@ -219,13 +219,13 @@ func (s *Service) grantFreePlan(accountID string) {
 	// 只要改模板，不用回来改这个设置。上游也会自动选第一个可用的。
 	grant, err := s.store.GrantPlanFromTemplate(accountID, *plan, store.GrantOptions{})
 	if err != nil {
-		slog.Error("注册送套餐：写入失败，本次不发",
+		slog.Error("signup-plan: write failed; plan not granted",
 			"plan", name, "account", accountID, "error", err)
 
 		return
 	}
 
-	slog.Info("已为新注册账号发放免费套餐",
+	slog.Info("granted the free plan to a newly registered account",
 		"account", accountID, "plan", plan.Name, "grant", grant.GrantID, "expiresAt", grant.ExpiresAt)
 }
 
@@ -315,7 +315,7 @@ func (s *Service) registrationRateLimited(ip string) bool {
 	if err != nil {
 		// 限速查询失败时**放行**：拒绝会让限速表出问题变成"所有人都注册不了"，
 		// 比暂时不限速严重得多。
-		slog.Warn("查询注册限速失败，本次放行", "error", err)
+		slog.Warn("registration rate-limit lookup failed; allowing this request", "error", err)
 
 		return false
 	}
@@ -325,7 +325,7 @@ func (s *Service) registrationRateLimited(ip string) bool {
 
 func (s *Service) recordRegistration(ip string) {
 	if err := s.store.RecordRateEvent("register", ip, time.Now().Unix()); err != nil {
-		slog.Warn("记录注册事件失败", "error", err)
+		slog.Warn("failed to record a registration rate event", "error", err)
 	}
 }
 
@@ -380,7 +380,7 @@ func (s *Service) AuthenticateWebLogin(account, password, ip string) (string, er
 	}
 
 	if err := s.store.UpdateAccountLastLogin(record.AccountID, time.Now().Unix()); err != nil {
-		slog.Warn("无法更新登录时间", "account", record.AccountID, "error", err)
+		slog.Warn("failed to update last-login time", "account", record.AccountID, "error", err)
 	}
 
 	return record.AccountID, nil
@@ -581,7 +581,7 @@ func (s *Service) DeviceLimitFor(accountID string) (int, error) {
 func (s *Service) RenameDevice(accountID, deviceID, name string) error {
 	device, err := s.store.FindDevice(deviceID)
 	if errors.Is(err, store.ErrNotFound) {
-		return FailWith(CodeNotFound, "设备不存在。")
+		return FailWith(CodeNotFound, "The device does not exist.")
 	}
 	if err != nil {
 		return Wrap(CodeInternalError, err)
@@ -591,12 +591,12 @@ func (s *Service) RenameDevice(accountID, deviceID, name string) error {
 		// 刻意返回"设备不存在"而不是"无权操作"：
 		// 后者等于确认了"这个 deviceId 是存在的、只是不属于你"，
 		// 而 deviceId 是不该被探测的信息。
-		return FailWith(CodeNotFound, "设备不存在。")
+		return FailWith(CodeNotFound, "The device does not exist.")
 	}
 
 	cleaned := sanitizeDisplayName(name)
 	if cleaned == "" {
-		return FailWith(CodeInvalidRequest, "设备名称不能为空。")
+		return FailWith(CodeInvalidRequest, "The device name cannot be empty.")
 	}
 
 	device.Name = cleaned
@@ -604,7 +604,7 @@ func (s *Service) RenameDevice(accountID, deviceID, name string) error {
 		return Wrap(CodeInternalError, err)
 	}
 
-	slog.Info("设备已重命名", "account", accountID, "deviceId", deviceID, "name", cleaned)
+	slog.Info("device renamed", "account", accountID, "deviceId", deviceID, "name", cleaned)
 
 	return nil
 }
@@ -617,14 +617,14 @@ func (s *Service) RenameDevice(accountID, deviceID, name string) error {
 func (s *Service) RemoveDeviceForAccount(accountID, deviceID string) error {
 	device, err := s.store.FindDevice(deviceID)
 	if errors.Is(err, store.ErrNotFound) {
-		return FailWith(CodeNotFound, "设备不存在。")
+		return FailWith(CodeNotFound, "The device does not exist.")
 	}
 	if err != nil {
 		return Wrap(CodeInternalError, err)
 	}
 
 	if device.AccountID != accountID {
-		return FailWith(CodeNotFound, "设备不存在。")
+		return FailWith(CodeNotFound, "The device does not exist.")
 	}
 
 	if err := s.store.RevokeSessionsForDevice(deviceID); err != nil {
@@ -635,7 +635,7 @@ func (s *Service) RemoveDeviceForAccount(accountID, deviceID string) error {
 		return Wrap(CodeInternalError, err)
 	}
 
-	slog.Info("设备已移除", "account", accountID, "deviceId", deviceID)
+	slog.Info("device removed", "account", accountID, "deviceId", deviceID)
 
 	return nil
 }

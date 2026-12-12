@@ -17,7 +17,7 @@ func (s *Store) SetDeviceVersion(deviceID string, version string) error {
 	if _, err := s.db.Exec(
 		`UPDATE devices SET client_version = ? WHERE device_id = ?`,
 		version, deviceID); err != nil {
-		return fmt.Errorf("store: 记录设备版本失败：%w", err)
+		return fmt.Errorf("store: failed to record device version：%w", err)
 	}
 
 	return nil

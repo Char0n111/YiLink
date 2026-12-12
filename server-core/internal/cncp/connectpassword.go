@@ -78,7 +78,7 @@ func (s *Service) VerifyConnectPassword(session *Session, submitted string, now 
 	if err != nil {
 		// 限速查询失败**放行**：让限速表的故障变成"暂时不限速"，
 		// 而不是"所有人都连不上"（与登录限速同一个取舍）。
-		slog.Warn("查询连接密码限速失败，本次放行", "error", err)
+		slog.Warn("connect-password rate-limit lookup failed; allowing this request", "error", err)
 	} else if count >= connectPasswordFailLimit {
 		return FailWith(CodeRateLimited, "Too many incorrect passwords. Please try again later.")
 	}
@@ -100,7 +100,7 @@ func (s *Service) VerifyConnectPassword(session *Session, submitted string, now 
 
 func (s *Service) recordConnectPasswordFailure(key string, now time.Time) {
 	if err := s.store.RecordRateEvent("connect_password", key, now.Unix()); err != nil {
-		slog.Warn("记录连接密码失败次数出错", "error", err)
+		slog.Warn("failed to record connect-password failures", "error", err)
 	}
 }
 

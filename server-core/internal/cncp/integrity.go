@@ -33,7 +33,7 @@ func (s *Service) androidApkSha256() string {
 
 	normalized := normalizeApkHash(raw)
 	if normalized == "" {
-		slog.Warn("android_apk_sha256 不是合法的 SHA-256，已忽略（不校验安装包）", "value", raw)
+		slog.Warn("invalid android_apk_sha256 SHA-256, ignored (integrity check disabled)", "value", raw)
 	}
 
 	return normalized

@@ -220,7 +220,7 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 		nowTime := time.Now()
 		if err := s.store.RecordNodeUsage(
 			selection.Node, nowTime.Format("2006-01-02"), nowTime.Unix()); err != nil {
-			slog.Warn("统计：记录节点使用失败", "node", selection.Node, "error", err)
+			slog.Warn("stats: failed to record node usage", "node", selection.Node, "error", err)
 		}
 	}
 
@@ -255,7 +255,7 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 	case "singbox", "sing-box":
 		converted, err := singbox.Convert(body)
 		if err != nil {
-			slog.Error("转换成 sing-box 配置失败",
+			slog.Error("sing-box config conversion failed",
 				"account", session.Account.AccountID,
 				"plan", planID,
 				"error", err,
@@ -269,7 +269,7 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 		}
 
 		for _, warning := range converted.Warnings {
-			slog.Warn("sing-box 转换警告", "warning", warning, "plan", planID)
+			slog.Warn("sing-box conversion warning", "warning", warning, "plan", planID)
 		}
 
 		body = converted.Config
@@ -298,7 +298,7 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 
 	hash := sha256.Sum256([]byte(body))
 
-	slog.Info("下发配置",
+	slog.Info("config delivered",
 		"account", session.Account.AccountID,
 		"device", session.Device.DeviceID,
 		"plan", planID,
@@ -376,7 +376,7 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 
 	result, err := s.fetchUpstream(ctx, source, userAgent, opts.ttl)
 	if err != nil {
-		slog.Warn("拉取上游失败",
+		slog.Warn("upstream fetch failed",
 			"upstream", source.Upstream.Name,
 			"error", err,
 		)
@@ -388,7 +388,7 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 	// 截断的订阅是**半份配置**：交给 YAML 解析会得到"合法但不完整"的结果，
 	// 用户莫名其妙少一批节点，而没有任何错误。宁可明确失败。
 	if result.Truncated {
-		slog.Error("上游响应超过大小上限，判定为失败", "upstream", source.Upstream.Name)
+		slog.Error("upstream response exceeds size limit; treated as failure", "upstream", source.Upstream.Name)
 
 		return "", nil, Fail(CodeUpstreamError)
 	}
@@ -401,7 +401,7 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 	// ---- 节点改写 ----
 	rewritten, rewriteResult, err := clashcfg.ApplyRewrite(body, rewriteOptions(source.Profile))
 	if err != nil {
-		slog.Error("改写上游配置失败",
+		slog.Error("upstream config rewrite failed",
 			"upstream", source.Upstream.Name,
 			"error", err,
 		)
@@ -410,7 +410,7 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 	}
 	body = rewritten
 	if rewriteResult.RemovedProxies > 0 || rewriteResult.RemovedGroups > 0 {
-		slog.Info("已改写上游节点",
+		slog.Info("upstream nodes rewritten",
 			"upstream", source.Upstream.Name,
 			"removedProxies", rewriteResult.RemovedProxies,
 			"removedGroups", rewriteResult.RemovedGroups,
@@ -425,9 +425,9 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 	body, removedInfoNodes, err := clashcfg.StripProxiesMatching(body, upstreamInfoNodePatterns)
 	if err != nil {
 		// 清理失败不该让用户取不到配置，但要说出来。
-		slog.Warn("清理上游信息节点失败，继续下发原样配置", "error", err)
+		slog.Warn("failed to clean upstream info nodes; delivering config as-is", "error", err)
 	} else if len(removedInfoNodes) > 0 {
-		slog.Info("已移除上游自带的信息节点",
+		slog.Info("removed upstream's own info nodes",
 			"upstream", source.Upstream.Name,
 			"nodes", strings.Join(removedInfoNodes, " / "),
 		)
@@ -469,7 +469,7 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 		if err != nil {
 			// 信息节点是锦上添花，注入失败不该让用户取不到配置 ——
 			// 但要说出来，否则"用户看不到流量"会被当成客户端的问题排查很久。
-			slog.Warn("注入信息节点失败，继续下发不含信息节点的配置", "error", err)
+			slog.Warn("info-node injection failed; delivering config without the info node", "error", err)
 		}
 	}
 
@@ -478,15 +478,15 @@ func (s *Service) buildConfigOpt(ctx context.Context, plan store.AccountPlan, op
 		return "", nil, Wrap(CodeUpstreamError, err)
 	}
 	if len(names) == 0 {
-		return "", nil, FailWith(CodeUpstreamError, "订阅源里没有可用节点，请稍后重试。")
+		return "", nil, FailWith(CodeUpstreamError, "No usable nodes in the upstream. Please try again later.")
 	}
 
-	// 每次成功下发配置 = 一次“连接”（用于公开统计）。
+	// 每次成功config delivered = 一次“连接”（用于公开统计）。
 	// 记数失败不该阻断取配置，但不能静默吞掉：过去 app_stats 表在新库上缺失时，
 	// 一行 "_ = " 让全站统计永久失效且没有任何日志，排查成本极高。
 	if opts.recordConnection {
 		if err := s.store.RecordConnection(time.Now()); err != nil {
-			slog.Warn("记录连接计数失败", "error", err)
+			slog.Warn("failed to record the connection count", "error", err)
 		}
 	}
 
@@ -525,7 +525,7 @@ func (s *Service) applyPlanNodeFilter(
 	if filterID != nil && *filterID > 0 {
 		matcher, err := s.store.NodeFilterFor(*filterID, upstreamID)
 		if err != nil {
-			slog.Warn("节点筛选模板读取失败，跳过",
+			slog.Warn("node filter template read failed; skipped",
 				"plan", template.Name,
 				"filterId", *filterID,
 				"upstream", upstreamName,
@@ -564,7 +564,7 @@ func (s *Service) applyNodeListFilter(
 
 		switch {
 		case err != nil:
-			slog.Warn("节点白名单过滤失败，跳过",
+			slog.Warn("node whitelist filtering failed; skipped",
 				"source", sourceName,
 				"plan", planName,
 				"upstream", upstreamName,
@@ -576,7 +576,7 @@ func (s *Service) applyNodeListFilter(
 			// 勾的往往是某一条线路的节点；照常套用到别的线路，就会把那条线路
 			// 清空（用户看到"选了 A 的节点，B 的节点全没了"）。
 			// 所以这里直接跳过：命不中就保留原样，命中几成就留几个。
-			slog.Warn("节点白名单与这条上游的节点完全不匹配，已跳过（否则会把线路清空）",
+			slog.Warn("node whitelist matches none of this upstream's nodes; skipped (otherwise the line would be emptied)",
 				"source", sourceName,
 				"plan", planName,
 				"upstream", upstreamName,
@@ -584,7 +584,7 @@ func (s *Service) applyNodeListFilter(
 			)
 		default:
 			body = kept
-			slog.Info("节点白名单已应用",
+			slog.Info("node whitelist applied",
 				"source", sourceName,
 				"plan", planName,
 				"upstream", upstreamName,
@@ -597,7 +597,7 @@ func (s *Service) applyNodeListFilter(
 	if len(blocked) > 0 {
 		kept, removed, err := clashcfg.StripProxiesMatching(body, blocked)
 		if err != nil {
-			slog.Warn("节点黑名单过滤失败，跳过",
+			slog.Warn("node blacklist filtering failed; skipped",
 				"source", sourceName,
 				"plan", planName,
 				"upstream", upstreamName,
@@ -606,7 +606,7 @@ func (s *Service) applyNodeListFilter(
 		} else {
 			body = kept
 			if len(removed) > 0 {
-				slog.Info("节点黑名单已应用",
+				slog.Info("node blacklist applied",
 					"source", sourceName,
 					"plan", planName,
 					"upstream", upstreamName,
@@ -680,7 +680,7 @@ func (s *Service) recordUsage(plan store.AccountPlan, header map[string][]string
 			baseline = previous.BaselineBytes
 		}
 	} else if !errors.Is(err, store.ErrNotFound) {
-		slog.Warn("读取套餐用量基线失败，本次按新基线处理",
+		slog.Warn("failed to read the plan usage baseline; starting a new one",
 			"grantId", plan.GrantID, "error", err)
 	}
 
@@ -696,7 +696,7 @@ func (s *Service) recordUsage(plan store.AccountPlan, header map[string][]string
 		LastUsedBytes:  own,
 		LastSeenAt:     now,
 	}); err != nil {
-		slog.Warn("写入套餐用量基线失败", "grantId", plan.GrantID, "error", err)
+		slog.Warn("failed to write plan usage baseline", "grantId", plan.GrantID, "error", err)
 	}
 
 	// ⚠️ 这里**不再**写 account_plans.last_used_bytes。
@@ -729,7 +729,7 @@ func (s *Service) recordLineUsage(upstreamID *int64, used, total int64, now int6
 	day := time.Now().Format("2006-01-02")
 
 	if err := s.store.RecordUpstreamDaily(*upstreamID, used, total, day, now); err != nil {
-		slog.Warn("统计：写入线路每日用量失败", "upstreamId", *upstreamID, "error", err)
+		slog.Warn("stats: failed to write daily line usage", "upstreamId", *upstreamID, "error", err)
 	}
 }
 
@@ -753,7 +753,7 @@ func (s *Service) recordDailyUsage(accountID string, now int64) {
 
 	used, err := s.store.AccountUsedBytes(accountID)
 	if err != nil {
-		slog.Warn("统计：读取账号累计用量失败", "account", accountID, "error", err)
+		slog.Warn("stats: failed to read the account's cumulative usage", "account", accountID, "error", err)
 
 		return
 	}
@@ -763,7 +763,7 @@ func (s *Service) recordDailyUsage(accountID string, now int64) {
 	day := time.Now().Format("2006-01-02")
 
 	if err := s.store.RecordDailyUsage(accountID, used, day, now); err != nil {
-		slog.Warn("统计：写入每日用量失败", "account", accountID, "error", err)
+		slog.Warn("stats: failed to write daily usage", "account", accountID, "error", err)
 	}
 }
 
@@ -906,7 +906,7 @@ func decodeStringList(raw string) []string {
 	}
 
 	if len(result) == 0 {
-		slog.Warn("无法解析列表字段，已忽略", "raw", truncateForLog(trimmed))
+		slog.Warn("failed to parse list field; ignored", "raw", truncateForLog(trimmed))
 	}
 
 	return result
@@ -943,7 +943,7 @@ func decodeStringMap(raw string) map[string]string {
 	}
 
 	if len(result) == 0 {
-		slog.Warn("无法解析映射字段，已忽略", "raw", truncateForLog(trimmed))
+		slog.Warn("failed to parse map field; ignored", "raw", truncateForLog(trimmed))
 
 		return nil
 	}

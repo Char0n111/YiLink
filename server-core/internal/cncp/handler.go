@@ -195,7 +195,7 @@ func (h *Handler) handleBackground(writer http.ResponseWriter, request *http.Req
 	}
 
 	if _, err := writer.Write(data); err != nil {
-		slog.Debug("写背景图响应失败（客户端提前断开？）", "error", err)
+		slog.Debug("failed to write background image response (client disconnected early?)", "error", err)
 	}
 }
 

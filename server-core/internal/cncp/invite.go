@@ -134,17 +134,17 @@ func (s *Service) redeemInvite(code, inviteeAccountID string) {
 		switch {
 		case errors.Is(err, store.ErrAlreadyInvited):
 			// 不该发生（新账号），但并发下注册两个相同账号时可能撞上。
-			slog.Warn("邀请码：该账号已被邀请过，跳过", "account", inviteeAccountID)
+			slog.Warn("invite: this account was already invited; skipped", "account", inviteeAccountID)
 		case errors.Is(err, store.ErrInviteCodeNotFound):
-			slog.Warn("邀请码：码不存在", "account", inviteeAccountID)
+			slog.Warn("invite: code not found", "account", inviteeAccountID)
 		default:
-			slog.Error("邀请码：兑换失败", "account", inviteeAccountID, "error", err)
+			slog.Error("invite: redemption failed", "account", inviteeAccountID, "error", err)
 		}
 
 		return
 	}
 
-	slog.Info("邀请码已兑换",
+	slog.Info("invite code redeemed",
 		"invitee", redemption.InviteeID,
 		"inviter", redemption.InviterID,
 		"invitee_reward", describeReward(options.Invitee),
@@ -163,7 +163,7 @@ func (s *Service) inviterReward(code, inviteeAccountID string, options InviteRew
 
 	owner, err := s.store.InviteCodeOwner(code)
 	if err != nil {
-		slog.Warn("邀请码：找不到码的主人，跳发邀请人奖励", "code", code)
+		slog.Warn("invite: owner of the code not found; skipping the inviter reward", "code", code)
 
 		return nil
 	}
@@ -257,7 +257,7 @@ func (s *Service) InviteSummaryFor(accountID, baseURL string) InviteSummary {
 
 	code, err := s.store.EnsureInviteCode(accountID)
 	if err != nil {
-		slog.Error("邀请码：生成失败", "account", accountID, "error", err)
+		slog.Error("invite: generation failed", "account", accountID, "error", err)
 
 		return summary
 	}

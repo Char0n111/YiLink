@@ -274,7 +274,7 @@ func writeJSON(writer http.ResponseWriter, status int, payload any) {
 	if err := encoder.Encode(payload); err != nil {
 		// 走到这里说明响应已经开始写了，无法再改状态码。
 		// 只能记日志 —— 这正是"序列化要在写之前完成"的原因。
-		slog.Error("无法写出 JSON 响应", "error", err)
+		slog.Error("failed to write JSON response", "error", err)
 	}
 }
 
@@ -293,7 +293,7 @@ func WriteError(writer http.ResponseWriter, apiError *APIError) {
 	// 内部错误要把真实原因记下来，否则线上只有一个"服务器内部错误"，
 	// 没有任何可排查的线索。
 	if apiError.Code == CodeInternalError && apiError.Cause != nil {
-		slog.Error("协议接口内部错误",
+		slog.Error("internal error in the protocol API",
 			"code", apiError.Code,
 			"cause", apiError.Cause,
 		)

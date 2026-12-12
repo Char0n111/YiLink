@@ -132,7 +132,7 @@ func (e *upstreamEntry) startRefresh(fetch func() (*upstream.Result, error), des
 
 		if err != nil {
 			// 保留旧副本 —— 上游抖一下不该让缓存变空
-			slog.Warn("后台刷新上游失败，继续使用旧副本",
+			slog.Warn("background upstream refresh failed; keeping the old copy",
 				"upstream", describe,
 				"error", err,
 				"耗时", time.Since(started).Round(time.Millisecond),
@@ -142,7 +142,7 @@ func (e *upstreamEntry) startRefresh(fetch func() (*upstream.Result, error), des
 		}
 
 		e.store(result)
-		slog.Info("后台刷新上游成功",
+		slog.Info("background upstream refresh succeeded",
 			"upstream", describe,
 			"耗时", time.Since(started).Round(time.Millisecond),
 		)
@@ -183,7 +183,7 @@ func (s *Service) fetchUpstream(
 		started := time.Now()
 		result, err := s.upstream.Fetch(ctx, source.Upstream.URL, userAgent)
 		if err == nil {
-			slog.Info("拉取上游订阅",
+			slog.Info("fetching upstream subscription",
 				"upstream", name,
 				"耗时", time.Since(started).Round(time.Millisecond),
 				"大小", len(result.Body),
@@ -214,7 +214,7 @@ func (s *Service) fetchUpstream(
 			started := time.Now()
 			result, err := s.upstream.Fetch(refreshCtx, source.Upstream.URL, userAgent)
 			if err == nil {
-				slog.Info("拉取上游订阅（后台）",
+				slog.Info("fetching upstream subscription（后台）",
 					"upstream", name,
 					"耗时", time.Since(started).Round(time.Millisecond),
 					"大小", len(result.Body),
@@ -242,7 +242,7 @@ func (s *Service) fetchUpstream(
 	if err != nil {
 		// 同步取失败时若已有旧副本（例如 ttl 关着又刚好过期），宁可给旧的
 		if stale, _, _ := entry.snapshot(); stale != nil {
-			slog.Warn("同步拉取上游失败，改用旧副本",
+			slog.Warn("synchronous upstream fetch failed; using the old copy",
 				"upstream", name, "error", err)
 
 			return stale, nil
@@ -254,7 +254,7 @@ func (s *Service) fetchUpstream(
 		// 当时进程重启后内存缓存是空的，所有用户一起拿到「订阅源暂不可用」，
 		// 而磁盘上其实连一份可用的副本都没有 —— 因为从来没落过盘。
 		if stored := s.loadStoredUpstream(source, userAgent, hash); stored != nil {
-			slog.Warn("上游拉取失败，改用落盘副本（内容可能已过期）",
+			slog.Warn("upstream fetch failed; falling back to disk copy (may be stale)",
 				"upstream", name, "error", err)
 
 			entry.store(stored)
@@ -288,7 +288,7 @@ func (s *Service) warmUpstreamCache() {
 	go func() {
 		sources, err := s.store.AllUpstreams()
 		if err != nil {
-			slog.Warn("预热上游缓存：读取上游失败", "error", err)
+			slog.Warn("upstream cache warm-up: upstream read failed", "error", err)
 
 			return
 		}
@@ -296,7 +296,7 @@ func (s *Service) warmUpstreamCache() {
 		// ---- 1) 落盘副本先灌进内存（不发任何网络请求）----
 		stored, err := s.store.AllUpstreamCache()
 		if err != nil {
-			slog.Warn("预热上游缓存：读取落盘副本失败", "error", err)
+			slog.Warn("upstream cache warm-up: disk copy read failed", "error", err)
 		}
 
 		storedByID := make(map[string]store.UpstreamCacheEntry, len(stored))
@@ -322,7 +322,7 @@ func (s *Service) warmUpstreamCache() {
 				Header: entry.Header,
 			})
 
-			slog.Info("已从落盘副本恢复上游缓存",
+			slog.Info("upstream cache restored from disk copy",
 				"upstream", item.Name,
 				"大小", len(entry.Body),
 				"落盘于", time.Unix(entry.FetchedAt, 0).Format(time.DateTime),
@@ -342,13 +342,13 @@ func (s *Service) warmUpstreamCache() {
 			cancel()
 
 			if err != nil {
-				slog.Warn("预热上游缓存失败（不影响启动）",
+				slog.Warn("upstream cache warm-up failed (startup unaffected)",
 					"upstream", item.Name, "error", err)
 
 				continue
 			}
 
-			slog.Info("上游缓存已预热", "upstream", item.Name)
+			slog.Info("upstream cache warmed", "upstream", item.Name)
 		}
 	}()
 }
@@ -373,7 +373,7 @@ func (s *Service) persistUpstream(source ConfigSource, userAgent, hash string, r
 
 	go func() {
 		if err := s.store.SaveUpstreamCache(entry); err != nil {
-			slog.Warn("上游落盘副本写入失败（不影响本次下发）",
+			slog.Warn("failed to write upstream disk copy (delivery unaffected)",
 				"upstream", source.Upstream.Name, "error", err)
 		}
 	}()
@@ -387,7 +387,7 @@ func (s *Service) loadStoredUpstream(source ConfigSource, userAgent, hash string
 
 	entry, err := s.store.LoadUpstreamCache(hash)
 	if err != nil {
-		slog.Warn("读取上游落盘副本失败",
+		slog.Warn("failed to read the upstream disk copy",
 			"upstream", source.Upstream.Name, "error", err)
 
 		return nil

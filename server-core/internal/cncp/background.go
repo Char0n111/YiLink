@@ -119,7 +119,7 @@ func (s *Service) backgroundSources() []backgroundSource {
 	if image, err := readLocalBackground(s.localBackgroundPath()); err == nil {
 		return []backgroundSource{{local: true, version: image.version}}
 	} else if !errors.Is(err, errNoLocalBackground) {
-		slog.Warn("读取本地上传的背景图失败", "error", err)
+		slog.Warn("failed to read the locally uploaded background image", "error", err)
 	}
 
 	urls := splitBackgroundURLs(s.setting("client_background_url", ""))
@@ -151,14 +151,14 @@ func splitBackgroundURLs(raw string) []string {
 		}
 
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			slog.Warn("背景图地址协议不支持，已忽略", "url", url)
+			slog.Warn("background image protocol unsupported; ignored", "url", url)
 
 			continue
 		}
 
 		// 换行/空格进 URL 会变成请求错误，而且日志里看不出来
 		if strings.ContainsAny(url, " \t") {
-			slog.Warn("背景图地址含空白字符，已忽略", "url", url)
+			slog.Warn("background image URL contains whitespace; ignored", "url", url)
 
 			continue
 		}
@@ -198,7 +198,7 @@ func (s *Service) BackgroundAt(now time.Time, index int) ([]byte, string, error)
 		image, err := readLocalBackground(s.localBackgroundPath())
 		if err != nil {
 			if !errors.Is(err, errNoLocalBackground) {
-				slog.Warn("读取本地上传的背景图失败", "error", err)
+				slog.Warn("failed to read the locally uploaded background image", "error", err)
 			}
 
 			return nil, "", err
@@ -251,10 +251,10 @@ func (s *Service) remoteBackgroundAt(now time.Time, url string) ([]byte, string,
 
 	// 落盘：面板重启之后还在（见 remoteBackgroundPath 的说明）
 	if writeErr := writeBackgroundFile(s.remoteBackgroundPath(url), data); writeErr != nil {
-		slog.Warn("背景图缓存落盘失败（不影响本次下发）", "url", url, "error", writeErr)
+		slog.Warn("failed to persist background image cache (delivery unaffected)", "url", url, "error", writeErr)
 	}
 
-	slog.Info("背景图已缓存", "url", url, "bytes", len(data), "type", contentType)
+	slog.Info("background image cached", "url", url, "bytes", len(data), "type", contentType)
 
 	return data, contentType, nil
 }
@@ -272,7 +272,7 @@ func (s *Service) cachedBackgroundLocked(
 	reason string,
 ) ([]byte, string, error) {
 	if len(entry.data) > 0 {
-		slog.Warn("背景图抓取失败，改用内存里的副本", "url", url, "reason", reason)
+		slog.Warn("background image fetch failed; using the in-memory copy", "url", url, "reason", reason)
 
 		return entry.data, entry.contentType, nil
 	}
@@ -283,12 +283,12 @@ func (s *Service) cachedBackgroundLocked(
 		entry.data = data
 		entry.contentType = contentType
 
-		slog.Warn("背景图抓取失败，改用磁盘上的副本", "url", url, "reason", reason)
+		slog.Warn("background image fetch failed; using the disk copy", "url", url, "reason", reason)
 
 		return data, contentType, nil
 	}
 
-	slog.Warn("背景图抓取失败，且没有任何副本可用", "url", url, "reason", reason)
+	slog.Warn("background image fetch failed and no copy is available", "url", url, "reason", reason)
 
 	return nil, "", errors.New("背景图暂时取不到：" + reason)
 }
@@ -456,7 +456,7 @@ func (s *Service) SaveLocalBackground(data []byte) error {
 	s.background.entries = map[string]*backgroundEntry{}
 	s.background.mutex.Unlock()
 
-	slog.Info("背景图已更新（站长上传）", "bytes", len(data), "type", sniffImageType(data))
+	slog.Info("background image updated (owner upload)", "bytes", len(data), "type", sniffImageType(data))
 
 	return nil
 }
@@ -469,7 +469,7 @@ func (s *Service) ClearLocalBackground() error {
 		return fmt.Errorf("删除背景图失败：%w", err)
 	}
 
-	slog.Info("背景图已删除（站长上传的那份）")
+	slog.Info("background image deleted (the owner-uploaded one)")
 
 	return nil
 }

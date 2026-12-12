@@ -587,7 +587,7 @@ func TestEmailCodeWrongCodeRejected(t *testing.T) {
 	if status == 200 {
 		t.Fatal("错误的验证码不该登录成功")
 	}
-	if !strings.Contains(fmt.Sprint(body), "验证码") {
+	if !strings.Contains(fmt.Sprint(body), "verification code") {
 		t.Errorf("错误提示应当提到验证码，实际 %v", body)
 	}
 }
@@ -935,7 +935,7 @@ func TestRegisterCodeSentOnlyToUnregisteredEmails(t *testing.T) {
 	}
 
 	// 提示语要说清"去登录 / 去找回密码"，而不是一句含糊的"验证码不正确"
-	if message := err.Error(); !strings.Contains(message, "已经注册") {
+	if message := err.Error(); !strings.Contains(message, "already registered") {
 		t.Errorf("应当告诉用户这个邮箱已注册，实际 %q", message)
 	}
 }

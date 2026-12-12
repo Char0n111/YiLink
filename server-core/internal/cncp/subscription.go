@@ -224,7 +224,7 @@ func (s *Service) ServePublicSubscription(
 	// 它带内存缓存 + 落盘副本（见 upstreamcache.go 的说明）。
 	//
 	// 为什么必须这么改（2026-11 线上实测）：上游「5000G线路」对订阅地址回了
-	// HTTP 403，日志里每 30 秒一条「后台刷新上游失败，继续使用旧副本」——
+	// HTTP 403，日志里每 30 秒一条「background upstream refresh failed; keeping the old copy」——
 	// 说明缓存里一直有昨天那份完好的配置。但公开链接这边绕过了缓存直接发请求，
 	// 于是 403 一路变成 502，四条用户链接集体取不到配置，而手上明明有货。
 	//
@@ -246,14 +246,14 @@ func (s *Service) ServePublicSubscription(
 		s.upstreamCacheTTL(),
 	)
 	if err != nil {
-		slog.Warn("公开订阅拉取上游失败", "slug", slug, "upstream", target.Name, "error", err)
+		slog.Warn("failed to fetch upstream for public subscription", "slug", slug, "upstream", target.Name, "error", err)
 
 		return nil, &PublicSubscriptionError{
 			Status: http.StatusBadGateway, Message: "Subscription temporarily unavailable.",
 		}
 	}
 	if result.Truncated {
-		slog.Error("公开订阅的上游响应超过大小上限", "slug", slug, "upstream", target.Name)
+		slog.Error("public subscription upstream response exceeds size limit", "slug", slug, "upstream", target.Name)
 
 		return nil, &PublicSubscriptionError{
 			Status: http.StatusBadGateway, Message: "Subscription temporarily unavailable.",
@@ -279,7 +279,7 @@ func (s *Service) ServePublicSubscription(
 	// ---- 节点改写 ----
 	body, err = s.applyPublicRewrite(body, link)
 	if err != nil {
-		slog.Error("公开订阅改写失败", "slug", slug, "error", err)
+		slog.Error("public subscription rewrite failed", "slug", slug, "error", err)
 
 		return nil, &PublicSubscriptionError{
 			Status: http.StatusBadGateway, Message: "Subscription filtering failed.",
@@ -292,9 +292,9 @@ func (s *Service) ServePublicSubscription(
 	// 发给用户既误导又等于摊开站长的成本结构。
 	body, removedInfoNodes, stripErr := clashcfg.StripProxiesMatching(body, upstreamInfoNodePatterns)
 	if stripErr != nil {
-		slog.Warn("公开订阅清理上游信息节点失败，继续下发", "slug", slug, "error", stripErr)
+		slog.Warn("failed to clean upstream info nodes from public subscription; delivering as-is", "slug", slug, "error", stripErr)
 	} else if len(removedInfoNodes) > 0 {
-		slog.Info("公开订阅已移除上游自带的信息节点",
+		slog.Info("removed upstream's own info nodes from public subscription",
 			"slug", slug, "nodes", strings.Join(removedInfoNodes, " / "))
 	}
 
@@ -309,7 +309,7 @@ func (s *Service) ServePublicSubscription(
 		ExpireText:  publicExpireText(link, now),
 	})
 	if err != nil {
-		slog.Warn("公开订阅注入信息节点失败，继续下发", "slug", slug, "error", err)
+		slog.Warn("failed to inject info node into public subscription; delivering without it", "slug", slug, "error", err)
 	}
 
 	title := strings.TrimSpace(link.Title)
@@ -322,7 +322,7 @@ func (s *Service) ServePublicSubscription(
 		expire = *link.ExpiresAt
 	}
 
-	slog.Info("已下发公开订阅",
+	slog.Info("public subscription delivered",
 		"slug", slug,
 		"upstream", target.Name,
 		"bytes", len(body),
@@ -370,7 +370,7 @@ func (s *Service) resolvePublicSource(link *store.PublicLink) (publicSource, err
 			}
 
 			if !candidate.Enabled || candidate.ServiceStatus != "normal" {
-				slog.Warn("公开订阅引用的上游不可用",
+				slog.Warn("upstream referenced by public subscription unavailable",
 					"slug", link.Slug, "upstream", candidate.Name,
 					"enabled", candidate.Enabled, "status", candidate.ServiceStatus)
 
@@ -389,12 +389,12 @@ func (s *Service) resolvePublicSource(link *store.PublicLink) (publicSource, err
 
 		// 引用的上游已经被删了。链接自带的地址还在，用它 ——
 		// 这与迁移时"悬空引用置空但保留自带地址"的处理是同一个道理。
-		slog.Warn("公开订阅引用的上游已不存在，改用链接自带的地址",
+		slog.Warn("upstream referenced by public subscription no longer exists; using the link's own address",
 			"slug", link.Slug, "upstreamId", *link.UpstreamID)
 	}
 
 	if strings.TrimSpace(link.UpstreamURL) == "" {
-		slog.Error("公开订阅没有任何可用地址", "slug", link.Slug)
+		slog.Error("public subscription has no usable addresses", "slug", link.Slug)
 
 		return publicSource{}, &PublicSubscriptionError{
 			Status: http.StatusBadGateway, Message: "Subscription temporarily unavailable.",
@@ -426,7 +426,7 @@ func (s *Service) applyPublicRewrite(body string, link *store.PublicLink) (strin
 	}
 
 	// 档案被删了：原样下发。宁可多给几个节点，也不要让用户取不到配置。
-	slog.Warn("公开订阅引用的改写档案已不存在，原样下发",
+	slog.Warn("rewrite profile referenced by public subscription no longer exists; delivering as-is",
 		"slug", link.Slug, "profileId", *link.RewriteProfileID)
 
 	return body, nil
@@ -459,7 +459,7 @@ func (s *Service) linkUsage(
 
 	previous, err := s.store.LinkUsageFor(link.Slug)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		slog.Warn("读取链接用量基线失败，本次按新基线处理", "slug", link.Slug, "error", err)
+		slog.Warn("failed to read the link usage baseline; starting a new one", "slug", link.Slug, "error", err)
 	}
 
 	baseline = upstreamUsed
@@ -479,7 +479,7 @@ func (s *Service) linkUsage(
 		LastSeenAt:     now,
 	}); err != nil {
 		// 记账失败不该让用户拿不到节点。
-		slog.Warn("写入链接用量基线失败", "slug", link.Slug, "error", err)
+		slog.Warn("failed to write link usage baseline", "slug", link.Slug, "error", err)
 	}
 
 	return baseline, linkUsed
@@ -616,7 +616,7 @@ func (h *Handler) writePublicError(writer http.ResponseWriter, err error) {
 
 	// 非预期错误：对外只说"暂时不可用"，细节进日志。
 	// 把内部错误写进响应体会泄露实现细节，而客户端也看不懂。
-	slog.Error("公开订阅处理失败", "error", err)
+	slog.Error("public subscription handling failed", "error", err)
 
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")

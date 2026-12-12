@@ -117,7 +117,7 @@ func (s *Service) RecordHeartbeatWith(
 	if err != nil {
 		// 读游标失败不该拦住心跳：最坏结果是这一拍不计时（下一次心跳会补上
 		// 间隔），而不是让用户的在线时长统计整个失效。
-		slog.Warn("统计：读取心跳游标失败", "deviceId", deviceID, "error", err)
+		slog.Warn("stats: failed to read the heartbeat cursor", "deviceId", deviceID, "error", err)
 
 		found = false
 	}
@@ -134,25 +134,25 @@ func (s *Service) RecordHeartbeatWith(
 	// 先更新游标再累加：顺序反了的话，累加失败会导致下一拍把同一段时间
 	// 再算一次（重复计入）；而游标先走一步最多是漏记这一段。
 	if err := s.store.TouchConnectionCursor(deviceID, accountID, unixNow); err != nil {
-		slog.Warn("统计：更新心跳游标失败", "deviceId", deviceID, "error", err)
+		slog.Warn("stats: failed to update the heartbeat cursor", "deviceId", deviceID, "error", err)
 	}
 
 	// 在线标记 + 版本记录（「在线用户」页的数据源）：
 	// 心跳是在线的唯一可靠信号（连接期间每 60 秒一拍），顺带把设备
 	// last_seen 与客户端版本刷成最新的。
 	if err := s.store.TouchDevice(deviceID, ip, unixNow); err != nil {
-		slog.Warn("统计：更新设备最近出现失败", "deviceId", deviceID, "error", err)
+		slog.Warn("stats: failed to update device last-seen", "deviceId", deviceID, "error", err)
 	}
 
 	if input.ClientVersion != "" {
 		if err := s.store.SetDeviceVersion(deviceID, input.ClientVersion); err != nil {
-			slog.Warn("统计：记录客户端版本失败", "deviceId", deviceID, "error", err)
+			slog.Warn("stats: failed to record client version", "deviceId", deviceID, "error", err)
 		}
 	}
 
 	if added > 0 {
 		if err := s.store.AddConnectionSeconds(accountID, deviceID, day, added, now.Unix()); err != nil {
-			slog.Warn("统计：累加在线时长失败", "account", accountID, "error", err)
+			slog.Warn("stats: failed to accumulate online seconds", "account", accountID, "error", err)
 
 			added = 0
 		}
@@ -161,11 +161,11 @@ func (s *Service) RecordHeartbeatWith(
 	today, err := s.store.ConnectionSecondsFor(accountID, day)
 	if err != nil {
 		// 只是回显用的数字，取不到就算了（客户端也不依赖它）。
-		slog.Debug("统计：读取当日在线时长失败", "account", accountID, "error", err)
+		slog.Debug("stats: failed to read today's online seconds", "account", accountID, "error", err)
 	}
 
 	if added > 0 {
-		slog.Debug("统计：在线时长 +秒",
+		slog.Debug("stats: online seconds added",
 			"account", accountID, "deviceId", deviceID, "added", added, "ip", ip)
 	}
 
@@ -177,12 +177,12 @@ func (s *Service) RecordHeartbeatWith(
 	if input.UsedBytes > 0 {
 		delta, err := s.store.RecordClientTraffic(deviceID, accountID, input.UsedBytes, day, unixNow)
 		if err != nil {
-			slog.Warn("统计：记录客户端用量失败", "account", accountID, "error", err)
+			slog.Warn("stats: failed to record client usage", "account", accountID, "error", err)
 		} else {
 			addedBytes = delta
 
 			if delta > 0 {
-				slog.Debug("统计：账号用量 +字节",
+				slog.Debug("stats: account bytes added",
 					"account", accountID, "deviceId", deviceID, "added", delta)
 
 				// ---- 额度判定用的"个人已用量" ----
@@ -192,7 +192,7 @@ func (s *Service) RecordHeartbeatWith(
 				// 多少）。两处都必须由**客户端上报**驱动：上游只报整条线路的
 				// 共享累计，拿它当个人用量会把别人的流量算到用户头上。
 				if err := s.store.AddGrantUsage(accountID, delta, unixNow); err != nil {
-					slog.Warn("统计：累加套餐用量失败", "account", accountID, "error", err)
+					slog.Warn("stats: failed to accumulate plan usage", "account", accountID, "error", err)
 				}
 
 			}
@@ -201,7 +201,7 @@ func (s *Service) RecordHeartbeatWith(
 
 	todayBytes, err := s.store.AccountTrafficFor(accountID, day)
 	if err != nil {
-		slog.Debug("统计：读取当日账号用量失败", "account", accountID, "error", err)
+		slog.Debug("stats: failed to read today's account usage", "account", accountID, "error", err)
 	}
 
 	return HeartbeatResult{

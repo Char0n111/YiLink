@@ -127,7 +127,7 @@ func (s *Service) RequestEmailCode(request EmailCodeRequest) error {
 	// 这一条同样**不能**泄露信息，所以它不是"检查后返回错误"，
 	// 而是"超了就直接当作成功返回"。继续往下走的行为完全一样。
 	if s.emailCodeIPLimited(request.IP) {
-		slog.Warn("验证码请求超过 IP 限速，静默丢弃", "ip", request.IP)
+		slog.Warn("code request over the per-IP limit; silently dropped", "ip", request.IP)
 		padEmailCodeResponse(started, emailCodeResponseFloor)
 
 		return nil
@@ -188,7 +188,7 @@ func (s *Service) RequestEmailCode(request EmailCodeRequest) error {
 	}
 
 	if s.emailCodeDailyLimitReached(email, request.Purpose, now) {
-		slog.Warn("验证码超过每日上限，静默丢弃", "account", account.AccountID, "purpose", request.Purpose)
+		slog.Warn("code over the daily cap; silently dropped", "account", account.AccountID, "purpose", request.Purpose)
 		padEmailCodeResponse(started, emailCodeResponseFloor)
 
 		return nil
@@ -218,7 +218,7 @@ func (s *Service) sendRegisterCode(
 	}
 
 	if s.emailCodeDailyLimitReached(email, request.Purpose, now) {
-		slog.Warn("注册验证码超过每日上限，静默丢弃", "email", email)
+		slog.Warn("registration code over the daily cap; silently dropped", "email", email)
 		padEmailCodeResponse(started, emailCodeResponseFloor)
 
 		return nil
@@ -254,7 +254,7 @@ func (s *Service) sendEmailCode(
 	if err := s.store.DiscardPendingEmailCodes(email, request.Purpose, now); err != nil {
 		// 作废失败不该拦住发码：用户至少能拿到新码，
 		// 最坏情况只是"旧码也还能用"，与不做这一步的旧行为相同。
-		slog.Warn("作废旧验证码失败，继续发新码", "email", email, "error", err)
+		slog.Warn("failed to invalidate old codes; sending a new one anyway", "email", email, "error", err)
 	}
 
 	if _, err := s.store.InsertEmailCode(store.EmailCode{
@@ -278,13 +278,13 @@ func (s *Service) sendEmailCode(
 		// "账号存在"会走到这句错误、"账号不存在"会返回成功。
 		// 但这是**故障期间**才成立的条件，且此时站长已经在处理了；
 		// 相比之下"让所有用户白等"是必然发生的坏事。
-		slog.Error("验证码邮件发送失败",
+		slog.Error("failed to send the verification-code e-mail",
 			"email", email, "purpose", request.Purpose, "error", err)
 
-		return FailWith(CodeInternalError, "验证码邮件发送失败，请稍后重试或联系站点管理员。")
+		return FailWith(CodeInternalError, "failed to send the verification-code e-mail，请稍后重试或联系站点管理员。")
 	}
 
-	slog.Info("验证码已发送",
+	slog.Info("verification code sent",
 		"email", email,
 		"purpose", request.Purpose,
 		"ip", request.IP,
@@ -355,7 +355,7 @@ func (s *Service) emailCodeIPLimited(ip string) bool {
 	count, err := s.store.CountRateEvents("email_code_ip", ip, since)
 	if err != nil {
 		// 查不到就放行：限速表出问题不该让所有人都收不到验证码。
-		slog.Warn("查询验证码 IP 限速失败，本次放行", "error", err)
+		slog.Warn("code-per-IP rate-limit lookup failed; allowing this request", "error", err)
 
 		return false
 	}
@@ -365,7 +365,7 @@ func (s *Service) emailCodeIPLimited(ip string) bool {
 
 func (s *Service) recordEmailCodeRequest(ip string, at int64) {
 	if err := s.store.RecordRateEvent("email_code_ip", ip, at); err != nil {
-		slog.Warn("记录验证码请求失败", "error", err)
+		slog.Warn("failed to record a code-request rate event", "error", err)
 	}
 }
 
@@ -373,7 +373,7 @@ func (s *Service) recordEmailCodeRequest(ip string, at int64) {
 func (s *Service) emailCodeResendTooSoon(email, purpose string, now int64) bool {
 	last, err := s.store.LatestEmailCodeAt(email, purpose)
 	if err != nil {
-		slog.Warn("读取上次发码时间失败，按可发处理", "error", err)
+		slog.Warn("failed to read the last code-send time; treating as allowed", "error", err)
 
 		return false
 	}
@@ -389,7 +389,7 @@ func (s *Service) emailCodeResendTooSoon(email, purpose string, now int64) bool 
 func (s *Service) emailCodeDailyLimitReached(email, purpose string, now int64) bool {
 	count, err := s.store.CountEmailCodesSince(email, purpose, now-86400)
 	if err != nil {
-		slog.Warn("统计当日发码数失败，按可发处理", "error", err)
+		slog.Warn("daily code-count tracking failed; treating as allowed", "error", err)
 
 		return false
 	}
@@ -457,7 +457,7 @@ func (s *Service) verifyEmailCode(email, purpose, code string) error {
 
 	if record.Attempts >= emailCodeMaxAttempts {
 		if err := s.store.DiscardEmailCode(record.ID, now); err != nil {
-			slog.Warn("作废验证码失败", "error", err)
+			slog.Warn("failed to invalidate verification codes", "error", err)
 		}
 
 		return FailWith(CodeRateLimited, "Too many incorrect verification codes. Please request a new one.")
@@ -467,7 +467,7 @@ func (s *Service) verifyEmailCode(email, purpose, code string) error {
 	// 把后面新发的码挡住（LatestEmailCode 取的是最近一条未使用的）。
 	if record.ExpiresAt < now {
 		if err := s.store.DiscardEmailCode(record.ID, now); err != nil {
-			slog.Warn("作废过期验证码失败", "error", err)
+			slog.Warn("failed to invalidate expired codes", "error", err)
 		}
 
 		return FailWith(CodeUnauthorized, "The verification code is incorrect or expired. Please request a new one.")
@@ -544,7 +544,7 @@ func (s *Service) LoginByCode(ctx context.Context, request CodeLoginRequest) (Lo
 
 	_ = s.store.ClearRateEvents("login", rateKey)
 
-	slog.Info("验证码登录成功", "account", account.AccountID, "deviceId", request.DeviceID, "ip", request.IP)
+	slog.Info("code sign-in succeeded", "account", account.AccountID, "deviceId", request.DeviceID, "ip", request.IP)
 
 	return s.completeLogin(ctx, account, request.DeviceID, request.IP, "验证码")
 }
@@ -649,7 +649,7 @@ func (s *Service) AuthenticateWebLoginByCode(email, code, ip string) (string, er
 
 	accountID, err := normalizeAccountID(email)
 	if err != nil || isDigits(accountID) {
-		return "", FailWith(CodeUnauthorized, "账号或验证码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or verification code.")
 	}
 
 	rateKey := ip + "|" + accountID
@@ -665,7 +665,7 @@ func (s *Service) AuthenticateWebLoginByCode(email, code, ip string) (string, er
 
 	record, err := s.store.FindAccountByEmail(accountID)
 	if errors.Is(err, store.ErrNotFound) {
-		return "", FailWith(CodeUnauthorized, "账号或验证码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or verification code.")
 	}
 	if err != nil {
 		return "", Wrap(CodeInternalError, err)
@@ -681,7 +681,7 @@ func (s *Service) AuthenticateWebLoginByCode(email, code, ip string) (string, er
 	}
 
 	if err := s.store.UpdateAccountLastLogin(record.AccountID, time.Now().Unix()); err != nil {
-		slog.Warn("无法更新登录时间", "account", record.AccountID, "error", err)
+		slog.Warn("failed to update last-login time", "account", record.AccountID, "error", err)
 	}
 
 	return record.AccountID, nil
@@ -738,7 +738,7 @@ func (s *Service) ResetPasswordByCode(request ResetPasswordRequest) error {
 
 	account, err := s.store.FindAccountByEmail(email)
 	if errors.Is(err, store.ErrNotFound) {
-		return FailWith(CodeNotFound, "账号不存在。")
+		return FailWith(CodeNotFound, "The account does not exist.")
 	}
 	if err != nil {
 		return Wrap(CodeInternalError, err)
@@ -761,10 +761,10 @@ func (s *Service) ResetPasswordByCode(request ResetPasswordRequest) error {
 	if err != nil {
 		// 密码已经改成功了。踢会话失败只记日志、不返回错误 ——
 		// 报错会让用户以为"密码没改成"，然后再试一次（而码已经用掉了）。
-		slog.Warn("找回密码后注销客户端会话失败", "account", account.AccountID, "error", err)
+		slog.Warn("failed to revoke client sessions after password reset", "account", account.AccountID, "error", err)
 	}
 
-	slog.Info("用户通过邮箱验证码重设了密码",
+	slog.Info("user reset their password via e-mail code",
 		"account", account.AccountID, "ip", request.IP, "revokedSessions", revoked)
 
 	return nil

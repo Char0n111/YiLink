@@ -199,7 +199,7 @@ func (s *Service) settingInt(key string, fallback, min, max int) int {
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < min || value > max {
 		if err == nil {
-			slog.Warn("邮件设置超出允许范围，本次用默认值",
+			slog.Warn("mail settings out of allowed range; using defaults",
 				"key", key, "value", value, "min", min, "max", max, "fallback", fallback)
 		}
 

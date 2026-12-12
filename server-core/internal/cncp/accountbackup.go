@@ -92,16 +92,16 @@ func readAccountBackupBody(writer http.ResponseWriter, request *http.Request) (*
 	limited := http.MaxBytesReader(writer, request.Body, store.MaxAccountBackupBytes+4096)
 	var body accountBackupBody
 	if err := json.NewDecoder(limited).Decode(&body); err != nil {
-		return nil, FailWith(CodeInvalidRequest, "备份内容不是合法的请求体。")
+		return nil, FailWith(CodeInvalidRequest, "The backup body is not a valid request body.")
 	}
 
 	config := []byte(body.Config)
 	if len(config) == 0 || !json.Valid(config) {
-		return nil, FailWith(CodeInvalidRequest, "备份内容必须是完整的配置 JSON。")
+		return nil, FailWith(CodeInvalidRequest, "The backup must be a complete config JSON.")
 	}
 
 	if len(config) > store.MaxAccountBackupBytes {
-		return nil, FailWith(CodeInvalidRequest, "备份内容过大。")
+		return nil, FailWith(CodeInvalidRequest, "The backup is too large.")
 	}
 
 	return &body, nil

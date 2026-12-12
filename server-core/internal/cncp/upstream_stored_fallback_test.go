@@ -108,7 +108,7 @@ func TestConfigWithoutMatchingStoredCopyStillFails(t *testing.T) {
 
 	status, response := env.call(t, http.MethodPost, "/api/v1/config", payload, token)
 	if status == http.StatusOK {
-		t.Fatal("没有匹配的副本时不该下发配置（那会把别的机场的节点发出去）")
+		t.Fatal("没有匹配的副本时不该config delivered（那会把别的机场的节点发出去）")
 	}
 
 	assertErrorCode(t, response, cncp.CodeUpstreamError)

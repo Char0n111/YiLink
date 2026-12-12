@@ -2128,7 +2128,7 @@ func (s *Store) InsertClientReport(report ClientReport) error {
 
 	if err := s.TrimClientReports(ClientReportRetention); err != nil {
 		// 裁剪失败不影响这条上报已经落库的事实，不该让客户端看到错误。
-		slog.Warn("裁剪客户端上报失败", "error", err)
+		slog.Warn("failed to truncate a client report", "error", err)
 	}
 
 	return nil

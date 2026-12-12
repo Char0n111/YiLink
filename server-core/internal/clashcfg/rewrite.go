@@ -311,7 +311,7 @@ func ApplyRewrite(body string, options RewriteOptions) (string, RewriteResult, e
 	//     本来想藏起来的节点（比如流量/到期提示节点）。
 	// 两害相权，后者对用户友好得多，而站长这边留一条日志就够定位了。
 	if missing := findMissingGroupReferences(&document); len(missing) > 0 {
-		slog.Warn("改写后的配置存在悬空引用，已放弃改写并返回上游原文",
+		slog.Warn("rewritten config has dangling references; abandoning rewrite and returning upstream content",
 			"missing", strings.Join(missing, ", "))
 
 		return body, RewriteResult{NodeRenames: map[string]string{}}, nil
@@ -322,7 +322,7 @@ func ApplyRewrite(body string, options RewriteOptions) (string, RewriteResult, e
 	// 单列一项是因为这里的判定方式不同：规则的目标名要靠 ruleTarget 解析，
 	// 而它要处理 no-resolve 这类尾部修饰符。
 	if leftovers := findRuleTargetsDeletedGroups(&document, normalized.DeletedGroups); len(leftovers) > 0 {
-		slog.Warn("改写后的规则仍指向已删除的分组，已放弃改写并返回上游原文",
+		slog.Warn("rewritten rules still point to deleted groups; abandoning rewrite and returning upstream content",
 			"targets", strings.Join(leftovers, ", "))
 
 		return body, RewriteResult{NodeRenames: map[string]string{}}, nil

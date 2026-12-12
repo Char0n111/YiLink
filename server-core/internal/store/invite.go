@@ -200,7 +200,7 @@ func (s *Store) RepairDegenerateInviteCodes() (int, error) {
 		}
 
 		if uses > 0 {
-			slog.Warn("邀请码形态异常，但已有使用记录，未自动替换",
+			slog.Warn("invite code is malformed but already has usage records; not auto-replaced",
 				"code", item.code, "account", item.accountID, "uses", uses)
 
 			continue
@@ -221,7 +221,7 @@ func (s *Store) RepairDegenerateInviteCodes() (int, error) {
 			); err == nil {
 				replaced = true
 
-				slog.Info("已替换异常的邀请码",
+				slog.Info("replaced a malformed invite code",
 					"account", item.accountID, "old", item.code, "new", fresh)
 			} else if !isUniqueViolation(err) {
 				return repaired, fmt.Errorf("store: 替换邀请码失败：%w", err)
@@ -755,7 +755,7 @@ func newInviteCode() (string, error) {
 	// 第一个用户拿到 22222222，之后每个人的生成都会撞主键唯一约束，
 	// 重试 8 次全是同一个值，最后报「连续 8 次都没能生成不冲突的邀请码」。
 	// 而用户看到的是——邀请码和邀请链接都是**空白**，只有上面那句提示。
-	// （线上就是这个表现，日志里一堆 `邀请码：生成失败`。）
+	// （线上就是这个表现，日志里一堆 `invite: generation failed`。）
 	//
 	// 单测 `TestInviteCodesAreDistinct` 专门钉这件事：它生成一批码并要求
 	// 互不相同。只测"能生成一个非空码"是不够的 —— 恒定的码也能过。

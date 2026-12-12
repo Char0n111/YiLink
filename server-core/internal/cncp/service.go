@@ -112,7 +112,7 @@ func NewService(data *store.Store, fetchClient *upstream.Client, allowPrivateUps
 		legacy := strings.TrimSpace(data.Setting("client_release_notes", ""))
 		if legacy != "" && strings.TrimSpace(data.Setting("android_release_notes", "")) == "" {
 			if err := data.SetSetting("android_release_notes", legacy, "public"); err != nil {
-				slog.Warn("迁移更新说明到安卓栏失败", "error", err)
+				slog.Warn("failed to migrate release notes into the Android column", "error", err)
 			}
 		}
 
@@ -123,7 +123,7 @@ func NewService(data *store.Store, fetchClient *upstream.Client, allowPrivateUps
 		// 站长清空某一栏的更新说明之后，重启会把旧文案又搬回来。
 		// 选 internal 是因为它既不该随 meta 下发，也不是"密钥"。
 		if err := data.SetSetting(releaseNotesSplitKey, "1", "internal"); err != nil {
-			slog.Warn("写入更新说明迁移标记失败", "error", err)
+			slog.Warn("failed to write release-notes migration marker", "error", err)
 		}
 	}
 
@@ -553,7 +553,7 @@ func (s *Service) clientTexts() map[string]string {
 
 	var texts map[string]string
 	if err := json.Unmarshal([]byte(raw), &texts); err != nil {
-		slog.Warn("client_texts 不是合法的 JSON 对象，本次 meta 不下发文案", "error", err)
+		slog.Warn("client_texts is not a valid JSON object; meta will not include custom texts", "error", err)
 
 		return nil
 	}
@@ -581,7 +581,7 @@ func (s *Service) feedbackGroup(qqGroup string) string {
 	// 含空白的值多半是站长粘错了（群号后面跟着说明文字之类）。
 	// 直接下发会把提示语排版弄乱，而且用户照着加不上群 —— 当作没填。
 	if strings.ContainsAny(group, " \t\r\n") {
-		slog.Warn("反馈群号含空白字符，已忽略", "value", group)
+		slog.Warn("feedback group contains whitespace; ignored", "value", group)
 
 		group = ""
 	}
@@ -854,7 +854,7 @@ func (s *Service) metaBackground(baseURL string) MetaBackground {
 		if value, err := strconv.ParseFloat(raw, 64); err == nil {
 			dim = value
 		} else {
-			slog.Warn("背景图遮罩强度不是数字，已用默认值", "value", raw)
+			slog.Warn("background dim value is not a number; using the default", "value", raw)
 		}
 	}
 	if dim < 0 {
@@ -1219,7 +1219,7 @@ func (s *Service) RegisterDevice(ctx context.Context, request DeviceRegistration
 		// 所以这个位置错了就等于**从来没有**记录过版本。
 		rememberDeviceVersion(s.store, request.DeviceID, request.AppVersion)
 
-		slog.Info("设备已注册",
+		slog.Info("device registered",
 			"deviceId", request.DeviceID,
 			"platform", platform,
 			"appVersion", request.AppVersion,
@@ -1251,7 +1251,7 @@ func (s *Service) RegisterDevice(ctx context.Context, request DeviceRegistration
 		updated.Status = "pending"
 		updated.ActivatedAt = nil
 
-		slog.Info("设备公钥变更，状态重置为待激活", "deviceId", request.DeviceID)
+		slog.Info("device public key changed; status reset to pending", "deviceId", request.DeviceID)
 	}
 
 	if err := s.store.UpsertDevice(updated); err != nil {
@@ -1284,7 +1284,7 @@ func rememberDeviceVersion(s *store.Store, deviceID, appVersion string) {
 	}
 
 	if err := s.SetDeviceVersion(deviceID, appVersion); err != nil {
-		slog.Warn("记录设备版本失败", "deviceId", deviceID, "appVersion", appVersion, "error", err)
+		slog.Warn("failed to record device version", "deviceId", deviceID, "appVersion", appVersion, "error", err)
 	}
 }
 
@@ -1496,7 +1496,7 @@ func (s *Service) completeLogin(
 		// ⚠️ 检查放在**凭据校验之后**：放前面会让"这个 deviceId 绑了别的账号吗"
 		// 变成一个不需要密码就能探测的接口。
 		if s.singleAccountPerDevice() {
-			slog.Warn("设备已绑定其它账号，拒绝登录",
+			slog.Warn("device bound to another account; sign-in rejected",
 				"deviceId", deviceID,
 				"boundTo", device.AccountID,
 				"attempted", account.AccountID,
@@ -1522,7 +1522,7 @@ func (s *Service) completeLogin(
 	//
 	// 判定放在绑定之后：设备与被封账号的关系要先落库，站长的证据链才完整。
 	if err := s.store.BindDeviceAccount(deviceID, account.AccountID, time.Now().Unix()); err != nil {
-		slog.Warn("风控：记录设备-账号绑定失败", "deviceId", deviceID, "error", err)
+		slog.Warn("abuse: failed to record the device-account binding", "deviceId", deviceID, "error", err)
 	}
 
 	plans, err := s.store.AccountPlans(account.AccountID)
@@ -1563,10 +1563,10 @@ func (s *Service) completeLogin(
 
 	if err := s.store.UpdateAccountLastLogin(account.AccountID, now.Unix()); err != nil {
 		// 记录登录时间失败不该阻断登录 —— 它只是统计信息。
-		slog.Warn("无法更新登录时间", "account", account.AccountID, "error", err)
+		slog.Warn("failed to update last-login time", "account", account.AccountID, "error", err)
 	}
 
-	slog.Info("客户端登录成功",
+	slog.Info("client signed in",
 		"account", account.AccountID,
 		"deviceId", deviceID,
 		"deviceStatus", device.Status,
@@ -1651,10 +1651,10 @@ func (s *Service) autoActivateIfRoom(accountID string, deviceLimit int, currentD
 				// 而取配置时会因为设备已封禁而被拒 —— 用户看到的是
 				// "刚才还能用，突然连不上了"，而原因在另一台设备上。
 				if err := s.store.RevokeSessionsForDevice(victim.DeviceID); err != nil {
-					slog.Warn("注销被顶替设备的会话失败", "deviceId", victim.DeviceID, "error", err)
+					slog.Warn("failed to revoke sessions of the displaced device", "deviceId", victim.DeviceID, "error", err)
 				}
 
-				slog.Info("设备名额已满，顶替最久未使用的设备",
+				slog.Info("device slots full; evicting the least-recently-used device",
 					"account", accountID,
 					"blocked", victim.DeviceID,
 					"lastSeenAt", victim.LastSeenAt,
@@ -1687,7 +1687,7 @@ func (s *Service) autoActivateIfRoom(accountID string, deviceLimit int, currentD
 			return Wrap(CodeInternalError, err)
 		}
 
-		slog.Info("设备已自动激活", "deviceId", device.DeviceID, "account", accountID)
+		slog.Info("device auto-activated", "deviceId", device.DeviceID, "account", accountID)
 	}
 
 	return nil
@@ -1717,7 +1717,7 @@ func (s *Service) checkLoginRate(key string) error {
 	if err != nil {
 		// 限速查询失败时**放行**而不是拒绝：拒绝会让限速表出问题
 		// 变成"所有人都登录不了"，比暂时不限速严重得多。
-		slog.Warn("查询登录限速失败，本次放行", "error", err)
+		slog.Warn("login rate-limit lookup failed; allowing this request", "error", err)
 
 		return nil
 	}
@@ -1736,13 +1736,13 @@ func (s *Service) checkConfigRate(deviceID string) error {
 	count, err := s.store.CountRateEvents("config", deviceID, since)
 	if err != nil {
 		// 限速查询失败时放行，与登录限速同一取舍。
-		slog.Warn("查询取配置限速失败，本次放行", "error", err)
+		slog.Warn("config rate-limit lookup failed; allowing this request", "error", err)
 
 		return nil
 	}
 
 	if count >= ConfigFetchLimit {
-		return FailWith(CodeRateLimited, "取配置过于频繁，请稍后再试。")
+		return FailWith(CodeRateLimited, "Too many config fetches. Please try again later.")
 	}
 
 	return nil
@@ -1750,13 +1750,13 @@ func (s *Service) checkConfigRate(deviceID string) error {
 
 func (s *Service) recordConfigFetch(deviceID string) {
 	if err := s.store.RecordRateEvent("config", deviceID, time.Now().Unix()); err != nil {
-		slog.Warn("记录取配置次数失败", "error", err)
+		slog.Warn("failed to record a config-fetch rate event", "error", err)
 	}
 }
 
 func (s *Service) recordLoginFailure(key string) {
 	if err := s.store.RecordRateEvent("login", key, time.Now().Unix()); err != nil {
-		slog.Warn("记录登录失败次数失败", "error", err)
+		slog.Warn("failed to record a login-failure rate event", "error", err)
 	}
 }
 
@@ -1863,14 +1863,14 @@ func (s *Service) Authenticate(token string) (*Session, error) {
 	if errors.Is(err, store.ErrNotFound) {
 		_ = s.store.RevokeSession(tokenHash)
 
-		return nil, FailWith(CodeUnauthorized, "设备已被移除，请重新登录。")
+		return nil, FailWith(CodeUnauthorized, "This device has been removed. Please sign in again.")
 	}
 	if err != nil {
 		return nil, Wrap(CodeInternalError, err)
 	}
 
 	if err := s.store.TouchSession(tokenHash, now); err != nil {
-		slog.Warn("更新会话时间失败", "error", err)
+		slog.Warn("failed to refresh session time", "error", err)
 	}
 
 	return &Session{TokenHash: tokenHash, Account: account, Device: device}, nil
@@ -2076,7 +2076,7 @@ func (s *Service) Account(session *Session) (AccountView, error) {
 	// 不该让整个账号接口报错（那会让客户端连账号信息都拿不到）。
 	trafficUsed, err := s.store.AccountTrafficTotalFor(session.Account.AccountID)
 	if err != nil {
-		slog.Warn("读取账号累计用量失败", "account", session.Account.AccountID, "error", err)
+		slog.Warn("failed to read the account's cumulative usage", "account", session.Account.AccountID, "error", err)
 	}
 
 	view := AccountView{
@@ -2277,17 +2277,17 @@ func (s *Service) ReportError(session *Session, report ErrorReport, ip string) (
 	since := time.Now().Add(-time.Hour).Unix()
 	count, err := s.store.CountRateEvents("report", session.Account.AccountID, since)
 	if err != nil {
-		slog.Warn("查询上报限速失败，本次放行", "error", err)
+		slog.Warn("report rate-limit lookup failed; allowing this request", "error", err)
 	}
 	if count >= 10 {
-		slog.Info("错误上报超限，已丢弃",
+		slog.Info("error report over the limit; dropped",
 			"account", session.Account.AccountID, "stage", report.Stage)
 
 		return true, nil
 	}
 
 	if err := s.store.RecordRateEvent("report", session.Account.AccountID, time.Now().Unix()); err != nil {
-		slog.Warn("记录上报事件失败", "error", err)
+		slog.Warn("failed to record a report rate event", "error", err)
 	}
 
 	// 服务端**再脱敏一次**。不能只依赖客户端 —— 客户端可能是改过的版本，
@@ -2307,7 +2307,7 @@ func (s *Service) ReportError(session *Session, report ErrorReport, ip string) (
 		return false, Wrap(CodeInternalError, err)
 	}
 
-	return true, nil
+	return false, nil
 }
 
 // MaxClientLogBytes 是一次上传的日志正文上限（512KB，与客户端的文件上限一致）。
@@ -2365,7 +2365,7 @@ func (s *Service) SaveClientLog(session *Session, upload ClientLogUpload) (int, 
 		return 0, Wrap(CodeInternalError, err)
 	}
 
-	slog.Info("客户端日志已保存",
+	slog.Info("client log saved",
 		"account", session.Account.AccountID,
 		"device", session.Device.DeviceID,
 		"bytes", len(content),

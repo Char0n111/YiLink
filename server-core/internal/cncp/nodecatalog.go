@@ -141,7 +141,7 @@ func (s *Service) rawUpstreamNodeNames(
 	result, err := s.fetchUpstream(
 		ctx, ConfigSource{Upstream: upstream}, upstream.UserAgent, s.upstreamCacheTTL())
 	if err != nil {
-		return nil, errors.New("拉取上游失败（地址或网络问题）")
+		return nil, errors.New("upstream fetch failed（地址或网络问题）")
 	}
 
 	rewritten, _, err := clashcfg.ApplyRewrite(string(result.Body), rewriteOptions(nil))
@@ -173,7 +173,7 @@ func nodeLookupErrorText(err error) string {	if err == nil {
 		return "拉取上游超时（地址不通、被限速，或只接受特定 UA）。可以先留空，等上游恢复再回来勾。"
 	}
 
-	return "拉取上游失败：" + message
+	return "upstream fetch failed：" + message
 }
 
 // realNodeNames 去掉信息伪节点（「剩余流量：179.3 GB」「套餐到期：2026-11-25」这类）。

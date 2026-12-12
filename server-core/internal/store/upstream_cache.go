@@ -158,7 +158,7 @@ func (s *Store) AllUpstreamCache() ([]UpstreamCacheEntry, error) {
 		`SELECT cache_key, upstream_id, label, user_agent, body, headers, fetched_at
 		 FROM upstream_cache`)
 	if err != nil {
-		return nil, fmt.Errorf("store: 读取上游落盘副本失败：%w", err)
+		return nil, fmt.Errorf("store: failed to read the upstream disk copy：%w", err)
 	}
 	defer rows.Close()
 

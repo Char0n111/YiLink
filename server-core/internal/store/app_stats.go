@@ -29,7 +29,7 @@ func (s *Store) RecordConnection(now time.Time) error {
 		   today_date = excluded.today_date`,
 		day)
 	if err != nil {
-		return fmt.Errorf("store: 记录连接计数失败：%w", err)
+		return fmt.Errorf("store: failed to record the connection count：%w", err)
 	}
 
 	return nil

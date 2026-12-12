@@ -55,7 +55,7 @@ func TestUserFacingMessagesAvoidStationMasterWording(t *testing.T) {
 	// 3) 无套餐时的提示必须**指向一个用户能做的动作**，而不只是描述现状。
 	// 只写"没有套餐"会让用户停在那里；写"购买套餐"他才知道下一步干嘛。
 	notice := service.accountNotice("active", 0)
-	if !strings.Contains(notice, "购买") {
+	if !strings.Contains(notice, "Purchase a plan") {
 		t.Errorf("无套餐的提示应引导用户去购买套餐，实际 %q", notice)
 	}
 }

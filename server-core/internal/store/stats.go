@@ -477,7 +477,7 @@ func (s *Store) AccountUsedBytes(accountID string) (int64, error) {
 		accountID,
 	).Scan(&used)
 	if err != nil {
-		return 0, fmt.Errorf("store: 读取账号累计用量失败：%w", err)
+		return 0, fmt.Errorf("store: failed to read the account's cumulative usage：%w", err)
 	}
 
 	return used.Int64, nil
@@ -1290,7 +1290,7 @@ func (s *Store) AccountTrafficTotalFor(accountID string) (int64, error) {
 		accountID,
 	).Scan(&total)
 	if err != nil {
-		return 0, fmt.Errorf("store: 读取账号累计用量失败：%w", err)
+		return 0, fmt.Errorf("store: failed to read the account's cumulative usage：%w", err)
 	}
 
 	return total.Int64, nil
