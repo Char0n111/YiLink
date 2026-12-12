@@ -129,4 +129,4 @@ deploy/               one-command installer + Dockerfile + docker-compose
 - Code: [AGPL-3.0](LICENSE) — if you serve this project over a network, derived server code must be open-sourced as well
 - Documentation: CC BY 4.0
 
-**Trademark**: the names 依链 / YiLink and their marks are not licensed by this repository. Do not use them for impostor clients or sites.
+**Trademark**: the names YiLink and their marks are not licensed by this repository. Do not use them for impostor clients or sites.
