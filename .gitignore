@@ -1,4 +1,7 @@
 # 构建产物
+server-core/yilink-server
+server-core/*.tar.gz
+server-core/*.sha256
 server-core/cncp-server
 server-core/dist/
 server-core/build/
