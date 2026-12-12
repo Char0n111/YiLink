@@ -25,11 +25,11 @@ YiLink是一个由YiLink团队维护的项目，遵循 AGPL-3.0 许可证，致�
 - **连接密码闸门**（可选）：分享时临时加的第二道口令；验证成功后客户端记住版本指纹，不改密码就不再重复验证
 - **会话与防滥用骨架**：64 位会话令牌（服务端只存哈希）、nonce 防重放、按端点的限速事件表、在线排队
 - **公开订阅** `/s/{slug}`：兼容 Clash / sing-box 客户端直接拉取（slug 即凭据，保密分发）
-- **一键部署脚本**：`deploy/install.sh`，交互收集域名与端口，构建 + 启动 + 健康检查一条龙
+- **一键部署脚本**：预编译二进制（systemd 托管，无需 Go / Docker）或 Docker Compose 两种模式，支持填写 GitHub 加速代理
 
 ## 快速开始
 
-### 服务端（Docker Compose）
+### 服务端（一键脚本）
 
 ```bash
 git clone https://github.com/Char0n111/YiLink.git
@@ -37,17 +37,16 @@ cd YiLink/deploy
 bash install.sh
 ```
 
-脚本会交互询问站点地址、监听端口、数据目录，然后构建镜像、启动容器并做健康检查。手动方式：
+交互选择部署方式与站点参数：
+
+- **模式 1（推荐）预编译二进制**：从 GitHub Release 下载（可填加速代理，如 `https://ghproxy.com/`），systemd 托管，无需 Go 与 Docker
+- **模式 2 Docker Compose**：本机构建镜像运行
+
+脚本自动完成下载/构建、systemd 服务注册、健康检查；数据在宿主机数据目录，升级重跑不丢数据。启动后检查：
 
 ```bash
-SITE_URL=https://your-site.example docker compose up -d
-```
-
-启动后检查：
-
-```bash
-curl http://localhost:8080/healthz        # ok
-curl http://localhost:8080/api/v1/meta    # 站点信息
+curl http://127.0.0.1:8080/healthz        # ok
+curl http://127.0.0.1:8080/api/v1/meta    # 站点信息
 ```
 
 ### 编译
@@ -96,7 +95,7 @@ print(config.content);
 
 ## 协议文档
 
-**[docs/PUBLIC_API.md](docs/PUBLIC_API.md)** —— 全部端点的请求/响应形状、错误码全表、鉴权与防重放规则、限流语义。按文档实现即可接入，无需看服务端源码。
+详见 **[docs/PUBLIC_API.md](docs/PUBLIC_API.md)**
 
 ## Community vs Pro
 
@@ -112,7 +111,7 @@ print(config.content);
 | 节点筛选与改写规则 | ❌ | ✅ |
 | 官方客户端（Windows / Android） | ❌ | ✅ |
 
-Pro 不在本仓库。自建者可以永远免费使用 Community 运行自己的项目。
+Pro 不在本仓库。你可以永远免费使用 Community 运行自己的项目。
 
 ## 兼容的客户端
 
