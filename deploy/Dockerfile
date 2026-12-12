@@ -1,4 +1,4 @@
-# 多阶段构建：编译阶段用 golang，运行阶段用精简镜像。
+# Multi-stage build: golang stage compiles, slim alpine stage runs.
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./

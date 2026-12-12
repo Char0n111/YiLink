@@ -1,35 +1,32 @@
 # YiLink Community
 
-> **cncp/v1 客户端接入协议**的社区版：轻量的订阅分发服务端协议层 + 最小 Dart SDK。
+> The community edition of the **cncp/v1** client access protocol: a lightweight subscription-distribution server protocol layer + a minimal Dart SDK.
+> Run your own subscription-distribution site, or let any client talk to any site that speaks this protocol.
 
 **License** AGPL-3.0 · **Protocol** cncp/v1 · **Go** 1.26+
 
 ---
 
-## 免责声明
+## What is this
 
-YiLink是一个由YiLink团队维护的项目，遵循 AGPL-3.0 许可证，致力于保持完整的代码开放性和修改透明性。
+Running a subscription-distribution site requires at least five server-side pieces: **device registration, account authentication, encrypted config distribution, a connect-password gate, and usage reporting**. This repository ships the complete protocol-layer implementation of all five, plus a minimal client SDK you can integrate directly.
 
-任何个人或企业使用本项目所导致的后果由使用者自行承担，与本项目开发者无关。请遵守所在地区的法律法规。
+It ships **only the protocol**. Upstream channel management, payment integration, the admin dashboard and the public website are "operational" capabilities that belong to the commercial edition (Pro) and are intentionally not in this repository — so someone self-hosting Community never accidentally becomes your competitor.
 
-## 这是什么
+## Features
 
-这是一个基于 Clash Meta（mihomo）内核的**加密订阅分发系统（服务端）**：目标是**在不暴露订阅链接与配置文件的前提下**分发节点——客户端拿到的永远是按设备加密的信封，明文配置不出服务端、不落客户端磁盘
+- **Full client protocol `/api/v1`** (16 endpoints): device registration, e-mail sign-up & sign-in (with verification codes), session management, plan & stats queries, config distribution, connect-password verification, heartbeat, error reporting, diagnostic logs
+- **Encrypted config delivery**: the server wraps every config in a per-device keypair envelope (X25519 + HKDF-SHA256 + AES-256-GCM); plaintext never leaves client memory
+- **Connect-password gate** (optional): a second, temporary passphrase for sharing; clients remember the version fingerprint after one successful verification and are not asked again until the passphrase changes
+- **Session & abuse skeleton**: 64-char session tokens (server stores hashes only), nonce replay protection, a rate-event table per endpoint, online-admission queue
+- **Public subscription** `/s/{slug}`: pull directly with Clash / sing-box clients (the slug *is* the credential — distribute it privately)
+- **Client diagnostics**: error reports and log uploads, sanitized a second time server-side (so upstream URLs can never leak through logs)
+- **Minimal Dart SDK**: sign in → fetch config → decrypt, in a few dozen lines
+- **One-command deployment**
 
-本项目**只留有基础协议**。上游渠道管理、支付对接、管理后台、官网这些「运营能力」属于商业版（Pro），不在本仓库
+## Quick start
 
-## 特性
-
-- **客户端协议 `/api/v1` 全量实现**（16 端点）：设备注册、邮箱注册与登录（含验证码）、会话管理、套餐与统计查询、配置分发、连接密码校验、心跳、错误上报、诊断日志
-- **配置加密下发**：服务端为每台设备生成密钥对信封（X25519 + HKDF-SHA256 + AES-256-GCM），配置明文只在客户端内存中出现
-- **连接密码闸门**（可选）：分享时临时加的第二道口令；验证成功后客户端记住版本指纹，不改密码就不再重复验证
-- **会话与防滥用骨架**：64 位会话令牌（服务端只存哈希）、nonce 防重放、按端点的限速事件表、在线排队
-- **公开订阅** `/s/{slug}`：兼容 Clash / sing-box 客户端直接拉取（slug 即凭据，保密分发）
-- **一键部署脚本**：预编译二进制（systemd 托管，无需 Go / Docker）或 Docker Compose 两种模式，支持填写 GitHub 加速代理
-
-## 快速开始
-
-### 服务端（一键脚本）
+### Server (one-command script)
 
 ```bash
 git clone https://github.com/Char0n111/YiLink.git
@@ -37,19 +34,19 @@ cd YiLink/deploy
 bash install.sh
 ```
 
-交互选择部署方式与站点参数：
+You'll be asked to pick a deployment mode and fill in the site parameters:
 
-- **模式 1（推荐）预编译二进制**：从 GitHub Release 下载（可填加速代理，如 `https://ghproxy.com/`），systemd 托管，无需 Go 与 Docker
-- **模式 2 Docker Compose**：本机构建镜像运行
+- **Mode 1 (recommended) prebuilt binary**: downloads from GitHub Releases (fill in a mirror proxy if needed, e.g. `https://ghproxy.com/`), managed by systemd — no Go or Docker required
+- **Mode 2 Docker Compose**: builds the image locally and runs it
 
-脚本自动完成下载/构建、systemd 服务注册、健康检查；数据在宿主机数据目录，升级重跑不丢数据。启动后检查：
+The script handles download/build, systemd registration (or compose), and a health check. Data lives in a host directory, so re-running the script upgrades without data loss. After startup:
 
 ```bash
 curl http://127.0.0.1:8080/healthz        # ok
-curl http://127.0.0.1:8080/api/v1/meta    # 站点信息
+curl http://127.0.0.1:8080/api/v1/meta    # site info
 ```
 
-### 编译
+### Server (build from source)
 
 ```bash
 go build -o yilink-server ./cmd/cncp-server
@@ -60,21 +57,21 @@ go build -o yilink-server ./cmd/cncp-server
   --trust-proxy-headers
 ```
 
-站点参数（站点名、公告、联系方式、背景图、套餐）通过 `settings` 表配置，详见 [docs/PUBLIC_API.md](docs/PUBLIC_API.md)。
+Site parameters (site name, announcement, contact, background image, plans) live in the `settings` table — see [docs/PUBLIC_API.md](docs/PUBLIC_API.md).
 
-### 通过 SDK 接入
+### Client integration (Dart SDK)
 
 ```dart
 import 'package:cncp_sdk/cncp_sdk.dart';
 
 final api = CncpApi(baseUrl: 'https://your-site.example');
 
-// 生成设备密钥对并注册
+// Generate a device keypair and register the device
 final (publicKey, privateKey) = await CncpCrypto.generateDeviceKey();
 final deviceId = 'd_${CncpCrypto.randomHex(16)}';
 await api.registerDevice(deviceId: deviceId, publicKey: publicKey, name: 'my-client');
 
-// 登录
+// Sign in
 final login = await api.login(
   email: 'you@example.com',
   password: 'your-password',
@@ -82,7 +79,8 @@ final login = await api.login(
 );
 api.token = login.token;
 
-// 获取配置文件：SDK 内部用设备私钥解密信封，直接得到内核可用的明文
+// Fetch config: the SDK decrypts the per-device envelope internally and
+// returns kernel-ready plaintext
 final config = await api.fetchConfig(
   deviceId: deviceId,
   planId: 'your-plan-id',
@@ -91,45 +89,44 @@ final config = await api.fetchConfig(
 print(config.content);
 ```
 
-完整示例见 [sdk-dart/example](sdk-dart/example)。
+Full example in [sdk-dart/example](sdk-dart/example).
 
-## 协议文档
+## Protocol documentation
 
-详见 **[docs/PUBLIC_API.md](docs/PUBLIC_API.md)**
+**[docs/PUBLIC_API.md](docs/PUBLIC_API.md)** — every endpoint's request/response shape, the full error-code table, auth & anti-replay rules, rate-limit semantics. Implement against the document alone; reading the server source is unnecessary.
 
 ## Community vs Pro
 
-| 能力 | Community（本仓库） | Pro（商业版） |
+| Capability | Community (this repo) | Pro (commercial) |
 | --- | --- | --- |
-| 客户端协议 `/api/v1` | ✅ | ✅ |
-| 加密配置分发 | ✅ | ✅ |
-| 公开订阅 `/s/{slug}` | ✅ | ✅ |
-| 连接密码闸门 | ✅ | ✅ |
-| 上游渠道管理 / 多上游故障转移 | ❌ | ✅ |
-| 支付 / 订单 / 发卡网对接 | ❌ | ✅ |
-| 管理后台 + 官网前端 | ❌ | ✅ |
-| 节点筛选与改写规则 | ❌ | ✅ |
-| 官方客户端（Windows / Android） | ❌ | ✅ |
+| Client protocol `/api/v1` | ✅ | ✅ |
+| Encrypted config delivery | ✅ | ✅ |
+| Public subscription `/s/{slug}` | ✅ | ✅ |
+| Connect-password gate | ✅ | ✅ |
+| Upstream management / multi-upstream failover | ❌ | ✅ |
+| Payment / orders / card-shop integration | ❌ | ✅ |
+| Admin dashboard + website frontend | ❌ | ✅ |
+| Node filtering & rewrite rules | ❌ | ✅ |
+| Official clients (Windows / Android) | ❌ | ✅ |
 
-Pro 不在本仓库。你可以永远免费使用 Community 运行自己的项目。
+Pro is not in this repository. Self-hosters can run Community for their own sites, free forever.
 
-## 兼容的客户端
+## Compatible clients
 
-任何实现 cncp/v1 的客户端。官方客户端（依链 / YiLink）不在本仓库开源。
+Any client implementing cncp/v1. The official YiLink client is not open-sourced in this repository.
 
-
-## 目录结构
+## Repository layout
 
 ```
-docs/PUBLIC_API.md    协议文档（先读这个）
-server-core/          Go 服务端：协议层 + 通用件
-sdk-dart/             最小 Dart SDK + 接入示例
-deploy/               一键部署脚本 + Dockerfile + docker-compose
+docs/PUBLIC_API.md    protocol documentation (read this first)
+server-core/          Go server: protocol layer + shared components
+sdk-dart/             minimal Dart SDK + integration example
+deploy/               one-command installer + Dockerfile + docker-compose
 ```
 
-## 许可证
+## License
 
-- 代码：[AGPL-3.0](LICENSE)——用本仓库对外提供网络服务时，衍生服务端需同样开源
-- 文档：CC BY 4.0
-- 商标：依链 / YiLink 名称与标识不属于本仓库授权范围，请勿用于仿冒客户端或站点
+- Code: [AGPL-3.0](LICENSE) — if you serve this project over a network, derived server code must be open-sourced as well
+- Documentation: CC BY 4.0
 
+**Trademark**: the names 依链 / YiLink and their marks are not licensed by this repository. Do not use them for impostor clients or sites.

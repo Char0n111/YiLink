@@ -80,7 +80,7 @@ func (s *Service) VerifyConnectPassword(session *Session, submitted string, now 
 		// 而不是"所有人都连不上"（与登录限速同一个取舍）。
 		slog.Warn("查询连接密码限速失败，本次放行", "error", err)
 	} else if count >= connectPasswordFailLimit {
-		return FailWith(CodeRateLimited, "密码错误次数过多，请稍后再试。")
+		return FailWith(CodeRateLimited, "Too many incorrect passwords. Please try again later.")
 	}
 
 	_, password, _ := s.connectPasswordSetting()

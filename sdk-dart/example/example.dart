@@ -1,12 +1,12 @@
-// 最小接入示例：生成设备密钥 → 注册 → 登录 → 取配置。
+// Minimal integration example: generate device keys → register → sign in → fetch config.
 //
-// 运行前把 baseUrl 换成你的站点地址。
+// Replace baseUrl with your site address before running.
 import 'package:cncp_sdk/cncp_sdk.dart';
 
 Future<void> main() async {
   final api = CncpApi(baseUrl: 'https://your-site.example');
 
-  // 1) 生成设备密钥对并注册设备
+  // 1) Generate a device keypair and register the device
   final (publicKey, privateKey) = await CncpCrypto.generateDeviceKey();
   final deviceId = 'd_${CncpCrypto.randomHex(16)}';
   await api.registerDevice(
@@ -15,7 +15,7 @@ Future<void> main() async {
     name: 'example-client',
   );
 
-  // 2) 登录，拿到会话令牌
+  // 2) Sign in and obtain the session token
   final login = await api.login(
     email: 'you@example.com',
     password: 'your-password',

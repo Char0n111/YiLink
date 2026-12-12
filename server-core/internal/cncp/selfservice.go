@@ -57,19 +57,19 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 	// 注册只接受邮箱形态。历史数字账号是兼容用的，不该成为新的注册入口 ——
 	// 数字 ID 无法用来找回密码、也无法联系用户。
 	if isDigits(accountID) {
-		return "", FailWith(CodeInvalidRequest, "请使用邮箱注册。")
+		return "", FailWith(CodeInvalidRequest, "Please register with an e-mail address.")
 	}
 
 	if len(request.Password) < 8 {
-		return "", FailWith(CodeInvalidRequest, "密码至少 8 位。")
+		return "", FailWith(CodeInvalidRequest, "The password must be at least 8 characters.")
 	}
 	if len(request.Password) > 200 {
-		return "", FailWith(CodeInvalidRequest, "密码过长。")
+		return "", FailWith(CodeInvalidRequest, "The password is too long.")
 	}
 
 	qq := strings.TrimSpace(request.QQ)
 	if len(qq) < 5 || len(qq) > 12 || !isDigits(qq) {
-		return "", FailWith(CodeInvalidRequest, "请填写 5–12 位的 QQ 号 —— 它用于联系你与唯一标识账号。")
+		return "", FailWith(CodeInvalidRequest, "Please enter a 5–12 digit QQ number — it is used to reach you and uniquely identifies your account.")
 	}
 
 	// 邮箱唯一性检查。
@@ -78,7 +78,7 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 	// 注册接口本来就必然暴露"这个邮箱是否已注册"（否则用户无法完成注册）。
 	// 能防的是**批量探测**：靠 IP 限速（在 web 层）而不是靠模糊文案。
 	if existing, err := s.store.FindAccountByEmail(accountID); err == nil && existing != nil {
-		return "", FailWith(CodeInvalidRequest, "该邮箱已注册，请直接登录或找回密码。")
+		return "", FailWith(CodeInvalidRequest, "This e-mail is already registered. Please sign in or reset your password.")
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", Wrap(CodeInternalError, err)
 	}
@@ -91,7 +91,7 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 		return "", Wrap(CodeInternalError, err)
 	}
 	if taken > 0 {
-		return "", FailWith(CodeInvalidRequest, "该 QQ 号已绑定其他账号。")
+		return "", FailWith(CodeInvalidRequest, "This QQ number is already bound to another account.")
 	}
 
 	// ===========================================================================
@@ -110,12 +110,12 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 	inviteCode := store.NormalizeInviteCode(request.InviteCode)
 	if inviteCode != "" {
 		if !s.invitesEnabled() {
-			return "", FailWith(CodeInvalidRequest, "本站暂未开放邀请码。")
+			return "", FailWith(CodeInvalidRequest, "Invite codes are not enabled on this site.")
 		}
 
 		if _, err := s.store.InviteCodeOwner(inviteCode); err != nil {
 			if errors.Is(err, store.ErrInviteCodeNotFound) {
-				return "", FailWith(CodeInvalidRequest, "邀请码不存在，请核对后重试（它区分大小写，但大小写不影响使用）。")
+				return "", FailWith(CodeInvalidRequest, "This invite code does not exist. Please double-check it (it is case-sensitive, but case does not affect usage).")
 			}
 
 			return "", Wrap(CodeInternalError, err)
@@ -131,7 +131,7 @@ func (s *Service) RegisterAccount(request RegisterAccountRequest) (string, error
 	// QQ 被占用）白白损失一个验证码，还得等 60 秒冷却才能再要一个。
 	if s.RegistrationRequiresEmailCode() {
 		if strings.TrimSpace(request.EmailCode) == "" {
-			return "", FailWith(CodeInvalidRequest, "请先获取并填写邮箱验证码。")
+			return "", FailWith(CodeInvalidRequest, "Please request and enter an e-mail verification code first.")
 		}
 
 		if err := s.verifyRegisterCode(accountID, request.EmailCode, request.IP); err != nil {
@@ -278,7 +278,7 @@ func (s *Service) RegisterAccountViaAPI(request RegisterAccountRequest) (Registe
 	// 限速检查与计数分开：格式错误不该消耗配额，
 	// 否则用户打错一次邮箱就被限流一小时。
 	if s.registrationRateLimited(request.IP) {
-		return RegisterAccountResult{}, FailWith(CodeRateLimited, "注册过于频繁，请稍后再试。")
+		return RegisterAccountResult{}, FailWith(CodeRateLimited, "Too many registrations. Please try again later.")
 	}
 
 	accountID, err := s.RegisterAccount(request)
@@ -340,11 +340,11 @@ func (s *Service) AuthenticateWebLogin(account, password, ip string) (string, er
 	if err != nil {
 		// 网页端不暴露具体格式问题，统一成"账号或密码不正确"——
 		// 与客户端一致：区分它们等于给了账号枚举的入口。
-		return "", FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	if strings.TrimSpace(password) == "" || len(password) > 200 {
-		return "", FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	rateKey := ip + "|" + accountID
@@ -361,13 +361,13 @@ func (s *Service) AuthenticateWebLogin(account, password, ip string) (string, er
 	if record == nil {
 		s.recordLoginFailure(rateKey)
 
-		return "", FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(record.PasswordHash), []byte(password)); err != nil {
 		s.recordLoginFailure(rateKey)
 
-		return "", FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return "", FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	_ = s.store.ClearRateEvents("login", rateKey)

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# YiLink Community 一键部署。
+# YiLink Community one-command deployment.
 #
-# 用法：
+# Usage:
 #   bash install.sh
 #
-# 两种部署方式：
-#   1) 预编译二进制（推荐）：从 GitHub Release 下载，systemd 托管，无需 Go / Docker
-#   2) Docker Compose：本机构建镜像运行
+# Two deployment modes:
+#   1) Prebuilt binary (recommended): downloads from GitHub Releases, managed by
+#      systemd — no Go / Docker required
+#   2) Docker Compose: builds the image locally and runs it
 #
-# 国内网络可先填写 GitHub 加速代理（如 https://ghproxy.com/ ）。
-# 升级时重新运行本脚本即可，数据库在宿主机数据目录里，不受影响。
+# If GitHub is slow from your network, fill in a mirror proxy when asked
+# (e.g. https://ghproxy.com/).
+# Re-running the script upgrades in place; the database lives in a host
+# directory and survives upgrades.
 set -euo pipefail
 
 REPO="Char0n111/YiLink"
@@ -19,41 +22,41 @@ INSTALL_DIR="/opt/yilink-server"
 
 Cyan='\033[0;36m'; Green='\033[0;32m'; Yellow='\033[1;33m'; Red='\033[0;31m'; NC='\033[0m'
 say()  { printf "%b\n" "${Cyan}==>${NC} $*"; }
-ok()   { printf "%b\n" "${Green}[完成]${NC} $*"; }
-warn() { printf "%b\n" "${Yellow}[注意]${NC} $*"; }
-die()  { printf "%b\n" "${Red}[错误]${NC} $*" >&2; exit 1; }
+ok()   { printf "%b\n" "${Green}[done]${NC} $*"; }
+warn() { printf "%b\n" "${Yellow}[note]${NC} $*"; }
+die()  { printf "%b\n" "${Red}[error]${NC} $*" >&2; exit 1; }
 
 SUDO=""
 if [ "$(id -u)" != 0 ]; then
-  command -v sudo >/dev/null 2>&1 || die "需要 root 或 sudo 权限"
+  command -v sudo >/dev/null 2>&1 || die "root or sudo is required"
   SUDO="sudo"
 fi
 
 cd "$(dirname "$0")"
 
-say "检查环境"
-command -v curl >/dev/null 2>&1 || die "未安装 curl"
+say "Checking environment"
+command -v curl >/dev/null 2>&1 || die "curl is not installed"
 
-printf "%b" "${Cyan}==>${NC} 选择部署方式："
+printf "%b" "${Cyan}==>${NC} Choose deployment mode:"
 echo
-echo "  1) 预编译二进制（推荐）：从 GitHub Release 下载，systemd 托管"
-echo "  2) Docker Compose：本机构建镜像运行"
-read -rp "请选择 [1]: " MODE
+echo "  1) Prebuilt binary (recommended): downloads from GitHub Releases, systemd-managed"
+echo "  2) Docker Compose: builds the image locally and runs it"
+read -rp "Pick one [1]: " MODE
 MODE=${MODE:-1}
 
-# ── 公共交互：站点信息 ──
-say "收集站点信息"
-read -rp "站点地址（客户端访问的 URL，如 https://clash.example.com）: " SITE_URL
-read -rp "服务监听地址 [127.0.0.1:8080]（配反代用回环，直连用 0.0.0.0:端口）: " LISTEN
-read -rp "数据目录（放数据库，宿主机路径）[/var/lib/yilink]: " DATA_DIR
-read -rp "GitHub 加速代理（如 https://ghproxy.com/ ，回车直连）: " GH_PROXY
+# ── Common interactive prompts ──
+say "Site parameters"
+read -rp "Site URL (what clients use, e.g. https://clash.example.com): " SITE_URL
+read -rp "Listen address [127.0.0.1:8080] (loopback behind a reverse proxy, or 0.0.0.0:port): " LISTEN
+read -rp "Data directory (host path for the database) [/var/lib/yilink]: " DATA_DIR
+read -rp "GitHub mirror proxy (e.g. https://ghproxy.com/ , Enter for direct): " GH_PROXY
 LISTEN=${LISTEN:-127.0.0.1:8080}
 DATA_DIR=${DATA_DIR:-/var/lib/yilink}
 [ "$SITE_URL" != "${SITE_URL#http}" ] || SITE_URL="http://$SITE_URL"
 mkdir -p "$DATA_DIR"
 
 # ════════════════════════════════════════════
-# 模式 1：预编译二进制 + systemd
+# Mode 1: prebuilt binary + systemd
 # ════════════════════════════════════════════
 if [ "$MODE" != "2" ]; then
   TMP=$(mktemp -d)
@@ -62,23 +65,23 @@ if [ "$MODE" != "2" ]; then
   DL_BASE="https://github.com/$REPO/releases/download/$VERSION"
   if [ -n "$GH_PROXY" ]; then
     DL_BASE="${GH_PROXY%/}/$DL_BASE"
-    say "使用代理下载：${GH_PROXY%/}"
+    say "Downloading through mirror: ${GH_PROXY%/}"
   fi
 
-  say "下载 $TARBALL"
+  say "Downloading $TARBALL"
   curl -fL --connect-timeout 20 --retry 3 -o "$TMP/$TARBALL" "$DL_BASE/$TARBALL" \
-    || die "下载失败。检查代理是否可达、Release 是否已发布（$DL_BASE/$TARBALL）"
+    || die "Download failed. Check that the mirror is reachable and the release exists ($DL_BASE/$TARBALL)"
 
-  say "校验 SHA-256"
+  say "Verifying SHA-256"
   curl -fL --connect-timeout 20 --retry 3 -o "$TMP/$TARBALL.sha256" "$DL_BASE/$TARBALL.sha256" \
-    || warn "校验文件下载失败，跳过完整性校验"
+    || warn "Checksum file could not be downloaded; skipping integrity verification"
   if [ -f "$TMP/$TARBALL.sha256" ]; then
-    cd "$TMP" && sha256sum -c "$TARBALL.sha256" --quiet || die "SHA-256 校验不通过，文件可能被篡改"
+    cd "$TMP" && sha256sum -c "$TARBALL.sha256" --quiet || die "SHA-256 mismatch; the file may have been tampered with"
     cd - >/dev/null
-    ok "完整性校验通过"
+    ok "Integrity verified"
   fi
 
-  say "安装到 $INSTALL_DIR"
+  say "Installing into $INSTALL_DIR"
   tar -xzf "$TMP/$TARBALL" -C "$TMP"
   $SUDO mkdir -p "$INSTALL_DIR"
   $SUDO cp "$TMP/yilink-server" "$INSTALL_DIR/yilink-server.new"
@@ -88,11 +91,11 @@ if [ "$MODE" != "2" ]; then
   fi
   $SUDO mv "$INSTALL_DIR/yilink-server.new" "$INSTALL_DIR/yilink-server"
 
-  say "创建运行用户与数据目录"
+  say "Creating runtime user and data directory"
   id yilink >/dev/null 2>&1 || $SUDO useradd -r -s /usr/sbin/nologin yilink
   $SUDO chown -R yilink:yilink "$DATA_DIR"
 
-  say "生成 systemd 服务"
+  say "Writing systemd unit"
   $SUDO tee /etc/systemd/system/yilink-server.service >/dev/null <<UNIT
 [Unit]
 Description=YiLink Community Server
@@ -116,31 +119,31 @@ ReadWritePaths=$DATA_DIR
 WantedBy=multi-user.target
 UNIT
 
-  say "启动服务"
+  say "Starting service"
   $SUDO systemctl daemon-reload
   $SUDO systemctl enable --now yilink-server >/dev/null 2>&1
 
-  say "等待服务就绪"
+  say "Waiting for the service to come up"
   PORT=${LISTEN##*:}
   ready=0
   for _ in $(seq 1 30); do
     curl -sf "http://$LISTEN/healthz" >/dev/null 2>&1 && { ready=1; break; }
     sleep 2
   done
-  [ "$ready" = 1 ] || die "健康检查未通过。查看日志：$SUDO journalctl -u yilink-server -n 50"
+  [ "$ready" = 1 ] || die "Health check failed. Inspect logs with: $SUDO journalctl -u yilink-server -n 50"
 else
 # ════════════════════════════════════════════
-# 模式 2：Docker Compose
+# Mode 2: Docker Compose
 # ════════════════════════════════════════════
-  say "检查环境"
-  command -v docker >/dev/null 2>&1 || die "未安装 Docker，安装见 https://docs.docker.com/engine/install/"
+  say "Checking environment"
+  command -v docker >/dev/null 2>&1 || die "Docker is not installed — see https://docs.docker.com/engine/install/"
   docker compose version >/dev/null 2>&1 && COMPOSE="docker compose" || {
-    command -v docker-compose >/dev/null 2>&1 || die "未安装 Docker Compose 插件"
+    command -v docker-compose >/dev/null 2>&1 || die "Docker Compose plugin is not installed"
     COMPOSE="docker-compose"
   }
   PORT=${LISTEN##*:}
 
-  say "生成 docker-compose.yml 与 .env"
+  say "Writing docker-compose.yml and .env"
   cat > .env <<ENV
 SITE_URL=$SITE_URL
 PORT=$PORT
@@ -165,25 +168,25 @@ services:
       - "$DATA_DIR:/data"
 YAML
 
-  say "构建镜像并启动（首次构建需要下载依赖，可能数分钟）"
+  say "Building image and starting (first build may take a few minutes)"
   $SUDO $COMPOSE up -d --build
   ready=0
   for _ in $(seq 1 30); do
     curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && { ready=1; break; }
     sleep 2
   done
-  [ "$ready" = 1 ] || die "健康检查未通过。查看日志：$SUDO $COMPOSE logs yilink"
+  [ "$ready" = 1 ] || die "Health check failed. Inspect logs with: $SUDO $COMPOSE logs yilink"
 fi
 
-ok "YiLink Community 已部署"
+ok "YiLink Community deployed"
 echo
-echo "  站点地址     $SITE_URL"
-echo "  监听         $LISTEN"
-echo "  数据目录     $DATA_DIR（请纳入备份）"
+echo "  Site URL     $SITE_URL"
+echo "  Listen       $LISTEN"
+echo "  Data dir     $DATA_DIR (include this in backups)"
 echo
-echo "  下一步："
-echo "  1. 未配 HTTPS 的用 nginx / caddy 反代（客户端要求 https）"
-echo "  2. 按 docs/PUBLIC_API.md 配置站点参数（站点名、公告、套餐）"
-echo "  3. 客户端按协议接入，SDK 示例见 sdk-dart/example"
+echo "  Next steps:"
+echo "  1. Terminate HTTPS with nginx / caddy in front (clients require https)"
+echo "  2. Configure site parameters per docs/PUBLIC_API.md (site name, announcement, plans)"
+echo "  3. Integrate clients per the protocol — SDK example in sdk-dart/example"
 echo
-warn "升级：git pull 后重新运行本脚本，数据不会丢失。二进制模式会自动备份旧版。"
+warn "Upgrading: git pull then re-run this script. Data is preserved; binary mode keeps a backup of the old build."

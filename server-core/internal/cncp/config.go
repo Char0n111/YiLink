@@ -87,13 +87,13 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 
 	// ---- 1) 设备归属 ----
 	if request.DeviceID != session.Device.DeviceID {
-		return ConfigResponse{}, FailWith(CodeForbidden, "请求的设备与登录设备不一致。")
+		return ConfigResponse{}, FailWith(CodeForbidden, "The requested device does not match the signed-in device.")
 	}
 
 	// ---- 2) 设备状态 ----
 	if session.Device.Status != "active" {
 		if session.Device.Status == "blocked" {
-			return ConfigResponse{}, FailWith(CodeDeviceNotActive, "该设备已被封禁。")
+			return ConfigResponse{}, FailWith(CodeDeviceNotActive, "This device has been banned.")
 		}
 
 		return ConfigResponse{}, Fail(CodeDeviceNotActive)
@@ -109,24 +109,24 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 
 	// ---- 3) 时间戳 ----
 	if request.TS == 0 {
-		return ConfigResponse{}, FailWith(CodeInvalidRequest, "缺少时间戳。")
+		return ConfigResponse{}, FailWith(CodeInvalidRequest, "Timestamp missing.")
 	}
 	skew := now - request.TS
 	if skew < 0 {
 		skew = -skew
 	}
 	if skew > int64(TimestampSkew.Seconds()) {
-		return ConfigResponse{}, FailWith(CodeInvalidRequest, "客户端时间与服务端相差过大，请校准系统时间。")
+		return ConfigResponse{}, FailWith(CodeInvalidRequest, "Your clock deviates too much from the server. Please sync your system time.")
 	}
 
 	// ---- 4) nonce 防重放 ----
 	nonce := strings.TrimSpace(request.Nonce)
 	if len(nonce) < 16 || len(nonce) > 64 {
-		return ConfigResponse{}, FailWith(CodeInvalidRequest, "nonce 格式不正确。")
+		return ConfigResponse{}, FailWith(CodeInvalidRequest, "Invalid nonce format.")
 	}
 	for _, r := range nonce {
 		if !isHexDigit(r) {
-			return ConfigResponse{}, FailWith(CodeInvalidRequest, "nonce 格式不正确。")
+			return ConfigResponse{}, FailWith(CodeInvalidRequest, "Invalid nonce format.")
 		}
 	}
 
@@ -135,13 +135,13 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 		return ConfigResponse{}, Wrap(CodeInternalError, err)
 	}
 	if !fresh {
-		return ConfigResponse{}, FailWith(CodeInvalidRequest, "请求已失效，请重试。")
+		return ConfigResponse{}, FailWith(CodeInvalidRequest, "The request has expired. Please retry.")
 	}
 
 	// ---- 5) 套餐 ----
 	planID := strings.TrimSpace(request.PlanID)
 	if planID == "" {
-		return ConfigResponse{}, FailWith(CodeInvalidRequest, "请选择套餐。")
+		return ConfigResponse{}, FailWith(CodeInvalidRequest, "Please select a plan.")
 	}
 
 	plan, err := s.store.AccountPlanByGrant(session.Account.AccountID, planID)
@@ -159,7 +159,7 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 			return ConfigResponse{}, Fail(CodeNoPlan)
 		}
 
-		return ConfigResponse{}, FailWith(CodeNotFound, "套餐不存在或已被撤销。")
+		return ConfigResponse{}, FailWith(CodeNotFound, "The plan does not exist or has been revoked.")
 	}
 	if err != nil {
 		return ConfigResponse{}, Wrap(CodeInternalError, err)
@@ -281,14 +281,14 @@ func (s *Service) Config(ctx context.Context, session *Session, request ConfigRe
 
 	default:
 		return ConfigResponse{}, FailWith(CodeInvalidRequest,
-			fmt.Sprintf("服务端不支持配置格式「%s」。", format))
+			fmt.Sprintf("The server does not support config format %q.", format))
 	}
 
 	// ---- 9) 加密 ----
 	devicePublicKey, err := cncpcrypto.DecodePublicKey(session.Device.PublicKey)
 	if err != nil {
 		return ConfigResponse{}, Wrap(CodeInternalError,
-			fmt.Errorf("设备公钥无法解析（deviceId=%s）：%w", session.Device.DeviceID, err))
+			fmt.Errorf("Failed to parse the device public key (deviceId=%s): %w", session.Device.DeviceID, err))
 	}
 
 	envelope, err := cncpcrypto.SealForDevice(body, devicePublicKey)
@@ -861,15 +861,15 @@ func denyToError(reason string) error {
 	case "quota_exceeded":
 		return Fail(CodeQuotaExceeded)
 	case "stopped":
-		return FailWith(CodeForbidden, "该套餐已停止服务。")
+		return FailWith(CodeForbidden, "This plan has been discontinued.")
 	case "maintenance":
-		return FailWith(CodeForbidden, "该套餐正在维护，请稍后再试。")
+		return FailWith(CodeForbidden, "This plan is under maintenance. Please try again later.")
 	case "disabled":
-		return FailWith(CodeForbidden, "该套餐已停用。")
+		return FailWith(CodeForbidden, "This plan has been disabled.")
 	case "device_not_active":
 		return Fail(CodeDeviceNotActive)
 	case "device_blocked":
-		return FailWith(CodeDeviceNotActive, "该设备已被封禁。")
+		return FailWith(CodeDeviceNotActive, "This device has been banned.")
 	default:
 		return Fail(CodeForbidden)
 	}

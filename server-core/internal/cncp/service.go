@@ -1178,12 +1178,12 @@ type DeviceRegistrationResult struct {
 // 「登录成功 → 绑定账号 → 下次启动 → 又被空串抹掉」，设备在后台显示成孤儿。
 func (s *Service) RegisterDevice(ctx context.Context, request DeviceRegistration) (DeviceRegistrationResult, error) {
 	if !cncpcrypto.ValidDeviceID(request.DeviceID) {
-		return DeviceRegistrationResult{}, FailWith(CodeInvalidRequest, "deviceId 格式不正确。")
+		return DeviceRegistrationResult{}, FailWith(CodeInvalidRequest, "Invalid deviceId format.")
 	}
 
 	publicKeyBytes, err := cncpcrypto.DecodePublicKey(request.PublicKey)
 	if err != nil {
-		return DeviceRegistrationResult{}, FailWith(CodeInvalidRequest, "设备公钥格式不正确。")
+		return DeviceRegistrationResult{}, FailWith(CodeInvalidRequest, "Invalid device public key.")
 	}
 
 	// 平台与名字都会进管理界面，必须限长并去掉控制字符 ——
@@ -1368,13 +1368,13 @@ func (s *Service) Login(ctx context.Context, request LoginRequest) (LoginResult,
 	}
 
 	if strings.TrimSpace(request.Password) == "" {
-		return LoginResult{}, FailWith(CodeInvalidRequest, "请填写邮箱与密码。")
+		return LoginResult{}, FailWith(CodeInvalidRequest, "Please enter your e-mail and password.")
 	}
 	if len(request.Password) > 200 {
-		return LoginResult{}, FailWith(CodeInvalidRequest, "密码过长。")
+		return LoginResult{}, FailWith(CodeInvalidRequest, "The password is too long.")
 	}
 	if !cncpcrypto.ValidDeviceID(request.DeviceID) {
-		return LoginResult{}, FailWith(CodeInvalidRequest, "deviceId 格式不正确。")
+		return LoginResult{}, FailWith(CodeInvalidRequest, "Invalid deviceId format.")
 	}
 
 	rateKey := request.IP + "|" + accountID
@@ -1384,7 +1384,7 @@ func (s *Service) Login(ctx context.Context, request LoginRequest) (LoginResult,
 
 	device, err := s.store.FindDevice(request.DeviceID)
 	if errors.Is(err, store.ErrNotFound) {
-		return LoginResult{}, FailWith(CodeDeviceNotActive, "设备未注册，请重新打开客户端。")
+		return LoginResult{}, FailWith(CodeDeviceNotActive, "Device not registered. Please reopen the client.")
 	}
 	if err != nil {
 		return LoginResult{}, Wrap(CodeInternalError, err)
@@ -1394,7 +1394,7 @@ func (s *Service) Login(ctx context.Context, request LoginRequest) (LoginResult,
 	// 注意这里**先验密码再判断归属**会更安全（避免用错误密码探测设备归属），
 	// 但现有实现是提前拒绝的 —— 保持一致的另一个原因见下面的账号查找顺序。
 	if device.Status == "blocked" && device.AccountID == accountID {
-		return LoginResult{}, FailWith(CodeDeviceNotActive, "该设备已被封禁。")
+		return LoginResult{}, FailWith(CodeDeviceNotActive, "This device has been banned.")
 	}
 
 	account, err := s.store.FindAccountByEmail(accountID)
@@ -1407,13 +1407,13 @@ func (s *Service) Login(ctx context.Context, request LoginRequest) (LoginResult,
 	if account == nil {
 		s.recordLoginFailure(rateKey)
 
-		return LoginResult{}, FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return LoginResult{}, FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(request.Password)); err != nil {
 		s.recordLoginFailure(rateKey)
 
-		return LoginResult{}, FailWith(CodeUnauthorized, "账号或密码不正确。")
+		return LoginResult{}, FailWith(CodeUnauthorized, "Incorrect account or password.")
 	}
 
 	// 密码已通过：清除失败计数
@@ -1448,7 +1448,7 @@ func (s *Service) completeLogin(
 	// 而下面的绑定/转移判断必须基于**当前**状态。
 	device, err := s.store.FindDevice(deviceID)
 	if errors.Is(err, store.ErrNotFound) {
-		return LoginResult{}, FailWith(CodeDeviceNotActive, "设备未注册，请重新打开客户端。")
+		return LoginResult{}, FailWith(CodeDeviceNotActive, "Device not registered. Please reopen the client.")
 	}
 	if err != nil {
 		return LoginResult{}, Wrap(CodeInternalError, err)
@@ -1456,14 +1456,14 @@ func (s *Service) completeLogin(
 
 	// 封禁的设备直接拒绝。
 	if device.Status == "blocked" && device.AccountID == account.AccountID {
-		return LoginResult{}, FailWith(CodeDeviceNotActive, "该设备已被封禁。")
+		return LoginResult{}, FailWith(CodeDeviceNotActive, "This device has been banned.")
 	}
 
 	// 账号级门禁。**刻意放在凭据校验之后** ——
 	// 放前面会让「未审核」变成"这个账号存在吗"的探测手段。
 	switch account.Status {
 	case "pending":
-		return LoginResult{}, FailWith(CodeAccountPending, "账号已注册成功，正在等待审核。")
+		return LoginResult{}, FailWith(CodeAccountPending, "The account is registered and awaiting approval.")
 	case "disabled":
 		if refreshed, err := s.store.FindAccount(account.AccountID); err == nil {
 			if refreshed.Status != "disabled" {
@@ -1723,7 +1723,7 @@ func (s *Service) checkLoginRate(key string) error {
 	}
 
 	if count >= LoginFailLimit {
-		return FailWith(CodeRateLimited, "登录失败次数过多，请 15 分钟后再试。")
+		return FailWith(CodeRateLimited, "Too many failed sign-in attempts. Please try again in 15 minutes.")
 	}
 
 	return nil
@@ -1768,7 +1768,7 @@ func (s *Service) recordLoginFailure(key string) {
 func normalizeAccountID(raw string) (string, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return "", FailWith(CodeInvalidRequest, "请填写邮箱与密码。")
+		return "", FailWith(CodeInvalidRequest, "Please enter your e-mail and password.")
 	}
 
 	if len(value) > 190 {
@@ -1976,7 +1976,7 @@ type AccountView struct {
 	} `json:"device"`
 	Plans []PlanView `json:"plans"`
 	// Notice 只在**没有套餐**时给出，且是给用户看的"下一步做什么"
-	// （例如"还没有可用的套餐，请先购买套餐。"）。
+	// （例如"No plan is available yet. Purchase a plan first."）。
 	// 文案里不出现"站长"这类称呼 —— 见 accountNotice 的说明。
 	Notice     string `json:"notice"`
 	ServerTime int64  `json:"serverTime"`
@@ -2127,7 +2127,7 @@ func (s *Service) accountNotice(status string, planCount int) string {
 		return "账号正在等待审核，通过后重新登录即可连接。"
 	}
 
-	return "还没有可用的套餐，请先购买套餐。"
+	return "No plan is available yet. Purchase a plan first."
 }
 
 // planView 把一条套餐渲染成客户端要的形状。
@@ -2335,7 +2335,7 @@ type ClientLogUpload struct {
 // 也失去了"我授权了谁"这件事的意义。
 func (s *Service) SaveClientLog(session *Session, upload ClientLogUpload) (int, error) {
 	if !session.Account.LogEnabled {
-		return 0, FailWith(CodeForbidden, "该账号没有被授权上传日志。")
+		return 0, FailWith(CodeForbidden, "This account is not authorized to upload logs.")
 	}
 
 	content := upload.Content
@@ -2346,7 +2346,7 @@ func (s *Service) SaveClientLog(session *Session, upload ClientLogUpload) (int, 
 	}
 
 	if strings.TrimSpace(content) == "" {
-		return 0, FailWith(CodeInvalidRequest, "日志内容为空。")
+		return 0, FailWith(CodeInvalidRequest, "The log content is empty.")
 	}
 
 	// 服务端**再脱敏一次**（同 ReportError 的理由：客户端可能是改过的版本，
@@ -2405,7 +2405,7 @@ type DeviceStatusView struct {
 // 设备不存在**不是错误**：返回 `found=false` + 200，让客户端自己决定怎么提示。
 func (s *Service) DeviceStatus(deviceID string) (DeviceStatusView, error) {
 	if !cncpcrypto.ValidDeviceID(deviceID) {
-		return DeviceStatusView{}, FailWith(CodeInvalidRequest, "deviceId 格式不正确。")
+		return DeviceStatusView{}, FailWith(CodeInvalidRequest, "Invalid deviceId format.")
 	}
 
 	now := time.Now().Unix()

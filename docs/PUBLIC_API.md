@@ -1,28 +1,28 @@
-# 依链客户端接入协议（cncp/v1）
+# YiLink Client Access Protocol (cncp/v1)
 
-本文档描述**客户端接入协议**：任何第三方客户端只要按此实现，就能接入任何兼容本协议的服务端。
+This document describes the **client access protocol**: any third-party client that implements it can talk to any server that speaks this protocol.
 
-**范围**：通用约定 + 客户端协议 `/api/v1` + 静态资源。不包含订阅链接、支付、管理端与后台接口——它们不属于接入协议。
+**Scope**: general conventions + client protocol `/api/v1` + static assets. It does **not** cover subscription links, payments, the admin API, or the admin-panel endpoints — those are not part of the access protocol.
 
-**站点地址**：下文所有 `https://your-site.example` 换成你要接入的站点地址即可。
+**Site address**: replace every `https://your-site.example` below with the address of the site you integrate against.
 
 ---
 
-## 通用约定
+## Conventions
 
-### 1.1 统一响应封套
+### 1.1 Response envelope
 
-成功：`{"ok":true,"data":...}`。失败：`{"ok":false,"error":{"code":"...","message":"..."}}`。
+Success: `{"ok":true,"data":...}`. Failure: `{"ok":false,"error":{"code":"...","message":"..."}}`.
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `ok` | bool | 成功 `true`，失败 `false` |
-| `data` | any | 仅成功时出现（`omitempty`） |
-| `error` | object | 仅失败时出现（`omitempty`）；含 `code`、`message`，`Extra` 的键**平铺**进 `error` 对象（与 PHP 数组加号合并一致），`code`/`message` 不允许被覆盖 |
+| `ok` | bool | `true` on success, `false` on failure |
+| `data` | any | Present only on success (`omitempty`) |
+| `error` | object | Present only on failure (`omitempty`); carries `code` and `message`; keys of `Extra` are **flattened** into the `error` object (same semantics as PHP array union), while `code`/`message` can never be overridden |
 
-顺序：`ok` → `data` → `error`；`error` 内先 `code` 再 `message`（`errorEnvelope.MarshalJSON` 用 map 合并，键序由 `encoding/json` 的键排序决定，实际输出为 `code`、`message` 在最前，其余附加字段随后）。
+Order: `ok` → `data` → `error`; inside `error`, `code` comes before `message` (the `errorEnvelope.MarshalJSON` merges via a map; key order is decided by `encoding/json` key sorting, so in practice `code` and `message` come first, followed by any extra fields).
 
-写响应的头（`writeJSON`）全部响应都带：
+Every response carries these headers (written by `writeJSON`):
 
 ```
 Content-Type: application/json; charset=utf-8
@@ -31,460 +31,459 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 ```
 
-编码器为 `json.NewEncoder` 且 **`encoder.SetEscapeHTML(false)`**：中文、`/` 都不转义；`Encode` 会在末尾追加一个换行。
+The encoder is `json.NewEncoder` with **`encoder.SetEscapeHTML(false)`**: Chinese characters and `/` are not escaped; `Encode` appends a trailing newline.
 
-失败时若错误码为 `unauthorized`，额外发送头：`WWW-Authenticate: Bearer realm="Clash Client API"`。
+When the error code is `unauthorized`, the extra header `WWW-Authenticate: Bearer realm="Clash Client API"` is sent.
 
-方法不允许时（`WriteMethodNotAllowed`）：HTTP 405 + `Allow: <允许方法，", " 连接>` + `{"ok":false,"error":{"code":"method_not_allowed","message":"请求方法不允许。"}}`。注意 `method_not_allowed` **不在** `errorTable` 里，状态码由该函数直接写 405。
+On a disallowed method (`WriteMethodNotAllowed`): HTTP 405 + `Allow: <allowed methods joined by ", ">` + `{"ok":false,"error":{"code":"method_not_allowed","message":"Request method not allowed."}}`. Note that `method_not_allowed` is **not** in `errorTable`; the status code is written directly as 405 by that function.
 
-### 1.2 错误码全表
+### 1.2 Error codes
 
-| code | HTTP | 中文文案 |
+| code | HTTP | message |
 | --- | --- | --- |
-| `invalid_request` | 400 | 请求参数不正确。 |
-| `unauthorized` | 401 | 登录状态无效或已过期。 |
-| `forbidden` | 403 | 没有权限执行该操作。 |
-| `device_not_active` | 403 | 该设备尚未激活，请重新登录后再试。 |
-| `device_limit_reached` | 403 | 设备数量已达上限，请移除不用的设备后重试。 |
-| `queue_full` | 503 | 站点当前在线人数已满，请稍后重试。 |
-| `account_pending` | 403 | 账号正在等待审核，通过后重新登录即可。 |
-| `account_disabled` | 403 | 该账号已被停用。 |
-| `account_banned` | 403 | 账号已被临时封禁，请稍后再试或联系客服。 |
-| `account_expired` | 403 | 套餐已到期，续费后即可继续使用。 |
-| `quota_exceeded` | 403 | 流量额度已用完，续费后即可继续使用。 |
-| `no_plan` | 403 | 还没有可用的套餐，请先购买套餐。 |
-| `qq_required` | 403 | 请先在个人资料里绑定 QQ 号。 |
-| `not_found` | 404 | 资源不存在。 |
-| `rate_limited` | 429 | 操作过于频繁，请稍后再试。 |
-| `registration_disabled` | 403 | 本站暂未开放注册。 |
-| `upstream_error` | 502 | 订阅源暂时不可用。 |
-| `internal_error` | 500 | 服务器内部错误。 |
-| `connect_password_invalid` | 403 | 连接密码不正确，请重新输入。 |
-| `api_quota_exceeded` | 429 | API 调用次数已用完，请等下一个周期自动恢复，或提高额度后重试。 |
-| `api_plan_required` | 403 | 当前套餐不支持 API 调用，请购买或开通支持 API 的套餐后再试。 |
-| `api_disabled` | 403 | 本站已关闭开发者 API。 |
+| `invalid_request` | 400 | Invalid request parameters. |
+| `unauthorized` | 401 | The session is invalid or has expired. |
+| `forbidden` | 403 | You are not allowed to perform this operation. |
+| `device_not_active` | 403 | This device is not activated yet. Please sign in again. |
+| `device_limit_reached` | 403 | The device limit has been reached. Remove unused devices and try again. |
+| `queue_full` | 503 | The site is at its online-capacity limit. Please try again later. |
+| `account_pending` | 403 | The account is awaiting approval. Sign in again once it is approved. |
+| `account_disabled` | 403 | This account has been disabled. |
+| `account_banned` | 403 | This account is temporarily banned. Try again later or contact support. |
+| `account_expired` | 403 | The plan has expired. Renew to continue. |
+| `quota_exceeded` | 403 | The traffic quota is exhausted. Renew to continue. |
+| `no_plan` | 403 | No plan is available yet. Purchase a plan first. |
+| `qq_required` | 403 | Please bind a QQ number in your profile first. |
+| `not_found` | 404 | The resource does not exist. |
+| `rate_limited` | 429 | Too many attempts. Please try again later. |
+| `registration_disabled` | 403 | Registration is currently closed on this site. |
+| `upstream_error` | 502 | The upstream subscription source is temporarily unavailable. |
+| `internal_error` | 500 | Internal server error. |
+| `connect_password_invalid` | 403 | Incorrect connect password. Please try again. |
+| `api_quota_exceeded` | 429 | The API quota is exhausted. It resets next cycle, or raise the quota and retry. |
+| `api_plan_required` | 403 | The current plan does not include API access. Purchase or enable an API-capable plan and retry. |
+| `api_disabled` | 403 | The developer API is disabled on this site. |
 
-未知错误码：状态 500、文案取 `internal_error`。`internal_error` 且带 `Cause` 时服务端写日志，`cause` 不外发；非协议错误统一包成 `internal_error`。
+Unknown error codes: status 500 with the `internal_error` message. When `internal_error` carries a `Cause`, the server logs it and never sends `cause` outward; any non-protocol error is wrapped into `internal_error`.
 
-`queue_full` 的 `error` 对象额外平铺：
+`queue_full` additionally flattens these fields into `error`:
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `queuePosition` | int | 排队位次 |
-| `queueSize` | int | 在等设备数 |
-| `online` | int | 当前在线数 |
+| `queuePosition` | int | Position in the queue |
+| `queueSize` | int | Number of waiting devices |
+| `online` | int | Currently online count |
 | `limit` | int | `max_online_connections` |
-| `retryAfterSeconds` | int | 恒 `30` |
+| `retryAfterSeconds` | int | Always `30` |
 
-文案为 `fmt.Sprintf("当前在线已满（%d/%d），你排在第 %d 位（共 %d 台设备在等），请稍后重试。", online, limit, position, waiting)`。
+Message: `fmt.Sprintf("The site is at capacity (%d/%d). You are number %d in line among %d waiting devices; please try again shortly.", online, limit, position, waiting)`.
 
-### 1.3 鉴权
+### 1.3 Authentication
 
-- **会话令牌**：明文 token 为 **64 位小写十六进制**，由服务端随机生成。
-- 传输：`Authorization: Bearer <token>`，前缀比较用 `EqualFold("bearer ")`，要求头部长度 > 7；`authenticate` **只**认这个头。
-- TTL：`SessionTTL = 30 * 24 * time.Hour`；`expiresAt` 是 Unix 秒。过期会话在 `Authenticate` 里被撤销并回 `unauthorized`。
-- 设备 id 形态：`ValidDeviceID` = 前缀 `d_` + 32 位小写 hex，**总长 34**。
-- 需要 Bearer 的端点：`/api/v1/auth/logout`、`/api/v1/account`、`/api/v1/connection/heartbeat`、`/api/v1/config`、`/api/v1/connect-password/verify`、`/api/v1/report`、`/api/v1/log`。
+- **Session token**: the plaintext token is **64 lowercase hex characters**, randomly generated by the server.
+- Transport: `Authorization: Bearer <token>`, prefix compared with `EqualFold("bearer ")`, header length must be > 7; `authenticate` accepts **only** this header.
+- TTL: `SessionTTL = 30 * 24 * time.Hour`; `expiresAt` is Unix seconds. Expired sessions are revoked inside `Authenticate`, which returns `unauthorized`.
+- Device id shape: `ValidDeviceID` = prefix `d_` + 32 lowercase hex, **34 characters total**.
+- Endpoints requiring Bearer: `/api/v1/auth/logout`, `/api/v1/account`, `/api/v1/connection/heartbeat`, `/api/v1/config`, `/api/v1/connect-password/verify`, `/api/v1/report`, `/api/v1/log`.
 
-### 1.4 限流与防重放
+### 1.4 Rate limiting & anti-replay
 
-| 项 | 规则 | 超限表现 |
+| Item | Rule | When exceeded |
 | --- | --- | --- |
-| 登录失败 | 按 IP + 账号维度限流 | 429 `rate_limited` |
-| 发码（每 IP / 同邮箱重发 / 同邮箱每日） | 各自独立限流 | 静默成功（响应体与状态码不变） |
-| 验证码校验 | 有错误次数上限 | 429 `rate_limited` |
-| 错误上报 | 每账号按小时限条 | 仍 202，`dropped: true` |
-| 自助注册 | 每 IP 按小时限次 | 429 `rate_limited` |
-| 连接密码 | 按设备维度限流 | 429 `rate_limited` |
-| 在线排队 | 站点可配置最大在线数 | 503 `queue_full` |
+| Failed sign-in | Rate-limited by IP + account | 429 `rate_limited` |
+| Code sending (per IP / same-address resend / same-address daily) | Independently limited | Silent success (body and status unchanged) |
+| Code verification | Has a failure cap | 429 `rate_limited` |
+| Error reports | Capped per account per hour | Still 202, `dropped: true` |
+| Self-service registration | Capped per IP per hour | 429 `rate_limited` |
+| Connect password | Limited per device | 429 `rate_limited` |
+| Online queue | Site-configurable max online count | 503 `queue_full` |
 
-具体阈值由站点自行配置，协议不承诺数值。客户端应把 429 当作「稍后重试」信号，不要依赖具体次数或窗口。
+Exact thresholds are configured per site; the protocol makes no numeric promises. Clients should treat 429 as a "retry later" signal and must not depend on specific counts or windows.
 
+Anti-replay (only `/api/v1/config`): rejected when `ts` deviates from server time by more than `TimestampSkew = 300s`; `nonce` must be 16..64 characters, hex only (`0-9a-fA-F`), single-use, with a retention window of `NonceWindow = 10 * time.Minute`.
 
-防重放（仅 `/api/v1/config`）：`ts` 与服务器时间差 > `TimestampSkew = 300s` 拒绝；`nonce` 16..64 字符、仅 `0-9a-fA-F`、一次性，保留窗口 `NonceWindow = 10 * time.Minute`。
+### 1.5 Request body limits
 
-### 1.5 请求体大小上限
-
-| 端点 | 上限 | 常量 |
+| Endpoint | Limit | Constant |
 | --- | --- | --- |
-| 所有 `readJSON` 端点 | 16 KiB | `maxRequestBody = 16 * 1024` |
-| `POST /api/v1/report` | 96 KiB |
+| All `readJSON` endpoints | 16 KiB | `maxRequestBody = 16 * 1024` |
+| `POST /api/v1/report` | 96 KiB | |
 | `POST /api/v1/log` | 768 KiB | `maxClientLogBody = 768 * 1024` |
-| `POST /api/v1/connection/heartbeat` | 4096 字节 | `io.LimitReader(request.Body, 4096)` |
-| `/bg` | 无请求体 | — |
+| `POST /api/v1/connection/heartbeat` | 4096 bytes | `io.LimitReader(request.Body, 4096)` |
+| `/bg` | no body | — |
 
-超限/读失败的文案（均 `invalid_request`）：`"请求内容过大。"`（`ContentLength > limit` 或读到 `limit+1` 字节）、`"无法读取请求内容。"`、`"请求体必须是 JSON。"`（去空白后为空）、`"JSON 格式不正确。"`（`json.Unmarshal` 失败到 `map[string]any`）。
+Over-limit / unreadable messages (all `invalid_request`): `"Request body too large."` (`ContentLength > limit` or having read `limit+1` bytes), `"Unable to read the request body."`, `"The request body must be JSON."` (blank after trimming), `"Malformed JSON."` (`json.Unmarshal` into `map[string]any` failed).
 
-### 1.6 请求头约定
+### 1.6 Header conventions
 
-- `Content-Type`：服务端**不校验**，只要 body 是合法 JSON 即可（代码未校验 Content-Type）。
-- `User-Agent`：不影响鉴权，但决定两件事 ——（a）`/api/v1`（meta）按 UA 选平台更新说明与安卓完整性哈希；（b）设备注册时 `appVersion` 缺失则从 UA 兜底。
-- 安卓：`ClashClient-Android/<版本>`；Windows：`ClashClient/<版本>`；`parseClientVersion` 只认安卓，`clientVersionFromUA` 两个都认。
-- 无 `X-Device-Id`、无请求签名、无 nonce 头：设备身份来自 body 的 `deviceId` 与 `Authorization` 里的会话。
+- `Content-Type`: the server **does not validate it** — any body that parses as JSON is accepted.
+- `User-Agent`: not used for auth, but it decides two things — (a) `/api/v1` (meta) selects platform-specific release notes and the Android integrity hash by UA; (b) if `appVersion` is missing during device registration it is derived from the UA.
+- Android: `ClashClient-Android/<version>`; Windows: `ClashClient/<version>`. `parseClientVersion` only recognizes the Android form; `clientVersionFromUA` recognizes both.
+- No `X-Device-Id`, no request signature, no nonce header: device identity comes from the `deviceId` in the body and the session in `Authorization`.
 
-## 客户端协议 /api/v1
+## Client protocol /api/v1
 
 ### GET /api/v1
 ### GET /api/v1/meta
 
-两者注册到同一个处理器，响应**完全等价**。
+Both paths are registered to the same handler; the responses are **identical**.
 
-- 鉴权：无。
-- 请求体：无。请求头：`User-Agent` 影响 `releaseNotes`/`releaseNotesHtml` 与 `integrity.androidSha256`/`androidVersion` 的选取（安卓 UA 取 `android_*` 设置，Windows 取默认，认不出则平台为空串）。
-- 成功：`200`，`data` = Meta 对象。
-- 失败：非 GET → `405` `method_not_allowed`（`Allow: GET`）。
+- Auth: none.
+- Body: none. The `User-Agent` header influences the selection of `releaseNotes`/`releaseNotesHtml` and `integrity.androidSha256`/`androidVersion` (Android UA → `android_*` settings; Windows → defaults; unrecognized → empty platform string).
+- Success: `200`, `data` = the Meta object.
+- Failure: non-GET → `405` `method_not_allowed` (`Allow: GET`).
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Always | Meaning |
 | --- | --- | --- | --- |
-| `protocol` | string | 恒有 | `"cncp/v1"` |
-| `siteName` | string | 恒有 | 设置 `site_name`，默认 `"Clash 节点分发"` |
-| `minClient` | string | 恒有 | 旧字段，语义为 Windows |
-| `features` | object | 恒有 | 见下表 |
-| `contact` | object | 恒有 | `qq`,`qqGroup`,`purchaseHint`,`purchaseUrl`,`feedbackGroup` |
-| `securityNotice` | string | 恒有 | 公告纯文本（`markdown.PlainText`，空则 `DefaultSecurityNotice`） |
-| `registerUrl` | string | 恒有 | `{baseURL}/register` |
-| `announcement` | string | 恒有 | 公告 Markdown 原文 |
-| `announcementHtml` | string | 恒有 | 公告渲染后的 HTML |
-| `clientTitle` | string | 恒有 | 设置 `client_title` → `siteName` → `DefaultClientTitle` |
-| `latestVersion` | string | 恒有 | 旧字段（Windows） |
-| `forceUpdate` | bool | 恒有 | 强制更新 |
-| `androidMinClient` | string | 恒有 | 空 = 跟 Windows 一样 |
-| `androidLatestVersion` | string | 恒有 | 同上 |
-| `androidForceUpdate` | bool | 恒有 | 同上 |
-| `downloadUrl` | string | 恒有 | 旧字段，语义为 Windows 下载地址 |
-| `windowsDownloadUrl` | string | 恒有 | Windows 安装包 |
-| `androidDownloadUrl` | string | 恒有 | 安卓 APK |
-| `releaseNotes` | string | 恒有 | 更新说明 Markdown（按平台） |
-| `releaseNotesHtml` | string | 恒有 | 更新说明 HTML |
-| `delayTestUrl` | string | 恒有 | 默认 `"HTTP://www.gstatic.com/generate_204"` |
-| `delayTestTimeoutMs` | int | 恒有 | 默认 `8000` |
-| `popup` | object | 恒有 | `active`(bool),`id`,`title`,`markdown`,`html`,`closeDelaySeconds`(int),`showMode` |
-| `emailCode` | object | 恒有 | `enabled`(bool),`resendSeconds`(int),`codeLength`(int),`resetUrl`,`loginUrl` |
-| `background` | object | 恒有 | `url`,`dim`(float64),`version`,`items`(omitempty)：`[]{url,version}`，仅 >1 张时下发 |
-| `speedRank` | object | 恒有 | `available`(bool),`slot`,`testedAt`(int64),`nodes`([]string),`ceilingMbps`(int,omitempty),`nodesMbps`(map[string]int,omitempty) |
-| `connectPassword` | object | 恒有 | `enabled`(bool),`hint`；**不含密码** |
-| `integrity` | object | 恒有 | `androidSha256`(omitempty),`androidVersion`(omitempty) |
-| `qqNumber` | string | 恒有 | 与 `contact.qq` 同值（扁平兼容） |
-| `qqGroup` | string | 恒有 | 与 `contact.qqGroup` 同值 |
-| `purchaseHint` | string | 恒有 | 与 `contact.purchaseHint` 同值 |
-| `purchaseUrl` | string | 恒有 | 设置 `purchase_url`，空 = 未配 |
-| `serverTime` | int64 | 恒有 | Unix 秒 |
-| `installed` | bool | 恒有 | `true` |
-| `brand` | string | 恒有 | = `siteName` |
-| `feedbackGroup` | string | 恒有 | 设置 `feedback_group` → `contact_qq_group` → 空 |
-| `texts` | map[string]string | 可选 | `omitempty`，设置 `client_texts` 的 JSON |
+| `protocol` | string | yes | `"cncp/v1"` |
+| `siteName` | string | yes | Setting `site_name`, default `"YiLink"` |
+| `minClient` | string | yes | Legacy field, Windows semantics |
+| `features` | object | yes | See table below |
+| `contact` | object | yes | `qq`,`qqGroup`,`purchaseHint`,`purchaseUrl`,`feedbackGroup` |
+| `securityNotice` | string | yes | Plain-text announcement (`markdown.PlainText`; falls back to `DefaultSecurityNotice` when empty) |
+| `registerUrl` | string | yes | `{baseURL}/register` |
+| `announcement` | string | yes | Announcement markdown source |
+| `announcementHtml` | string | yes | Rendered announcement HTML |
+| `clientTitle` | string | yes | Setting `client_title` → `siteName` → `DefaultClientTitle` |
+| `latestVersion` | string | yes | Legacy field (Windows) |
+| `forceUpdate` | bool | yes | Force update |
+| `androidMinClient` | string | yes | Empty = same as Windows |
+| `androidLatestVersion` | string | yes | Same as above |
+| `androidForceUpdate` | bool | yes | Same as above |
+| `downloadUrl` | string | yes | Legacy field, Windows download |
+| `windowsDownloadUrl` | string | yes | Windows installer |
+| `androidDownloadUrl` | string | yes | Android APK |
+| `releaseNotes` | string | yes | Release notes markdown (per platform) |
+| `releaseNotesHtml` | string | yes | Release notes HTML |
+| `delayTestUrl` | string | yes | Default `"HTTP://www.gstatic.com/generate_204"` |
+| `delayTestTimeoutMs` | int | yes | Default `8000` |
+| `popup` | object | yes | `active`(bool),`id`,`title`,`markdown`,`html`,`closeDelaySeconds`(int),`showMode` |
+| `emailCode` | object | yes | `enabled`(bool),`resendSeconds`(int),`codeLength`(int),`resetUrl`,`loginUrl` |
+| `background` | object | yes | `url`,`dim`(float64),`version`,`items`(omitempty): `[]{url,version}` — sent only when there is more than one image |
+| `speedRank` | object | yes | `available`(bool),`slot`,`testedAt`(int64),`nodes`([]string),`ceilingMbps`(int,omitempty),`nodesMbps`(map[string]int,omitempty) |
+| `connectPassword` | object | yes | `enabled`(bool),`hint`,`version`; **never contains the password** |
+| `integrity` | object | yes | `androidSha256`(omitempty),`androidVersion`(omitempty) |
+| `qqNumber` | string | yes | Same value as `contact.qq` (flattened for compatibility) |
+| `qqGroup` | string | yes | Same value as `contact.qqGroup` |
+| `purchaseHint` | string | yes | Same value as `contact.purchaseHint` |
+| `purchaseUrl` | string | yes | Setting `purchase_url`; empty = not configured |
+| `serverTime` | int64 | yes | Unix seconds |
+| `installed` | bool | yes | `true` |
+| `brand` | string | yes | = `siteName` |
+| `feedbackGroup` | string | yes | Setting `feedback_group` → `contact_qq_group` → empty |
+| `texts` | map[string]string | optional | `omitempty`, JSON of setting `client_texts` |
 
-`features` 字段（顺序即结构体顺序）：`deviceRegistration`(true)、`requiresDeviceActivation`(true)、`selfRegistration`(= 设置 `allow_registration`，默认 true)、`requiresQq`(true)、`requiresPlanGrant`(true)、`configEncryption`(**string**，值为 `"x25519-hkdf-sha256-aes256gcm"`)、`autoActivateAccount`(设置 `auto_activate_account`，默认 true)、`nodeSelection`(true)、`modeSelection`(true)、`errorReport`(true)、`deviceSelfService`(true)、`configFormats`(`[]string{"clash","singbox"}`)。
+`features` fields (in struct order): `deviceRegistration`(true), `requiresDeviceActivation`(true), `selfRegistration`(= setting `allow_registration`, default true), `requiresQq`(true), `requiresPlanGrant`(true), `configEncryption`(**string**, value `"x25519-hkdf-sha256-aes256gcm"`), `autoActivateAccount`(setting `auto_activate_account`, default true), `nodeSelection`(true), `modeSelection`(true), `errorReport`(true), `deviceSelfService`(true), `configFormats`(`[]string{"clash","singbox"}`).
 
-`background.version` = `sha256(url)` 前 8 字节 hex；`dim` 默认 `0.35`，夹取 `0..0.85`；多图时每项 `url` 为 `{root}/bg?i={index}`（`root` = 去掉末尾 `/` 的 baseURL，末段为 `bg`）。
+`background.version` = first 8 bytes of `sha256(url)` as hex; `dim` defaults to `0.35`, clamped to `0..0.85`; with multiple images each item's `url` becomes `{root}/bg?i={index}` (`root` = baseURL without trailing slash, last segment `bg`).
 
 ### GET /api/v1/plans
 
-- 鉴权：无。
-- 请求体：无。
-- 成功：`200`，`data` = `{"plans":[...]}`；空目录明确返回 `{"plans":[]}`（不是 404）。
-- 失败：非 GET → 405；查询失败 → `internal_error`。
+- Auth: none.
+- Body: none.
+- Success: `200`, `data` = `{"plans":[...]}`; an empty catalog is explicitly `{"plans":[]}` (not 404).
+- Failure: non-GET → 405; query failure → `internal_error`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Always | Meaning |
 | --- | --- | --- | --- |
-| `plans` | array | 恒有 | 元素见下表（只含 `listed=1` 的套餐） |
-| `plans[].id` | int64 | 恒有 | 套餐 id |
-| `plans[].name` | string | 恒有 | 套餐名 |
-| `plans[].title` | string | 恒有 | 展示标题 |
-| `plans[].durationDays` | int | 恒有 | 时长（天） |
-| `plans[].deviceLimit` | int | 恒有 | 设备数上限 |
-| `plans[].trafficLimitBytes` | int64 | 恒有 | 流量额度（字节） |
-| `plans[].priceCents` | int64 | 恒有 | 价格（分） |
-| `plans[].sortOrder` | int | 恒有 | 排序 |
+| `plans` | array | yes | Elements as below (only plans with `listed=1`) |
+| `plans[].id` | int64 | yes | Plan id |
+| `plans[].name` | string | yes | Plan name |
+| `plans[].title` | string | yes | Display title |
+| `plans[].durationDays` | int | yes | Duration in days |
+| `plans[].deviceLimit` | int | yes | Device limit |
+| `plans[].trafficLimitBytes` | int64 | yes | Traffic quota in bytes |
+| `plans[].priceCents` | int64 | yes | Price in cents |
+| `plans[].sortOrder` | int | yes | Sort order |
 
 ### GET /api/v1/stats
 
-- 鉴权：无。请求体：无。
-- 成功：`200`，`data` = `{"onlineUsers":int,"todayConnections":int,"totalConnections":int}`（`onlineUsers` = 最近 5 分钟有心跳的设备数；跨天后当日计数按 0 显示）。
-- 失败：非 GET → 405。
+- Auth: none. Body: none.
+- Success: `200`, `data` = `{"onlineUsers":int,"todayConnections":int,"totalConnections":int}` (`onlineUsers` = devices with a heartbeat in the last 5 minutes; the "today" counter resets to 0 after midnight).
+- Failure: non-GET → 405.
 
 ### POST /api/v1/devices/register
 
-- 鉴权：无。
-- 请求体上限 16 KiB。
-- 成功：`201`。
+- Auth: none.
+- Body limit 16 KiB.
+- Success: `201`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `deviceId` | string | 是 | 必须是 `d_` + 32 位小写 hex |
-| `keyId` | string | 否 | 密钥标识，原样存 |
-| `publicKey` | string | 是 | 设备 X25519 公钥，严格 base64 且**必须 32 字节** |
-| `name` | string | 否 | 设备名；去控制字符（`<0x20`、`0x7F`），超 80 rune 截断 |
-| `platform` | string | 否 | 收敛为 `windows`/`android`/`macos`/`linux`/`ios`，其它 → `unknown` |
-| `appVersion` | string | 否 | 缺失则从 `User-Agent` 的 `ClashClient-Android/`、`ClashClient/` 兜底 |
+| `deviceId` | string | yes | Must be `d_` + 32 lowercase hex |
+| `keyId` | string | no | Key identifier, stored verbatim |
+| `publicKey` | string | yes | Device X25519 public key, strict base64 and **exactly 32 bytes** |
+| `name` | string | no | Device name; control characters removed (`<0x20`, `0x7F`), truncated at 80 runes |
+| `platform` | string | no | Normalized to `windows`/`android`/`macos`/`linux`/`ios`, anything else → `unknown` |
+| `appVersion` | string | no | Falls back to the `User-Agent` (`ClashClient-Android/`, `ClashClient/`) when absent |
 
-响应 `data`：
+Response `data`:
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `deviceId` | string | 原样回显 |
-| `status` | string | 新设备 `pending`；公钥变更重置为 `pending` |
-| `created` | bool | 是否新建（既有客户端据此区分"新设备待激活"） |
-| `serverTime` | int64 | Unix 秒 |
+| `deviceId` | string | Echoed back |
+| `status` | string | New devices are `pending`; a changed public key resets to `pending` |
+| `created` | bool | Whether this created a new record (clients use it to distinguish "new device awaiting activation") |
+| `serverTime` | int64 | Unix seconds |
 
-失败：`invalid_request` + `"deviceId 格式不正确。"`、`invalid_request` + `"设备公钥格式不正确。"`、体超限三连文案、`internal_error`。非 POST → 405。
+Failure: `invalid_request` + `"Invalid deviceId format."`; `invalid_request` + `"Invalid device public key."`; the three body-limit messages; `internal_error`. Non-POST → 405.
 
-幂等：同 `deviceId` 重复注册只刷新 `name`/`platform`/`lastSeen`，不动 `publicKey`；公钥变了才回到 `pending`。
+Idempotency: re-registering the same `deviceId` only refreshes `name`/`platform`/`lastSeen` and never touches `publicKey`; a changed public key is what resets the device to `pending`.
 
 ### GET /api/v1/devices/{deviceId}
 
-- 鉴权：无。路径参数 `deviceId`。
-- 请求体：无。
-- 成功：`200`。
-- 失败：`deviceId` 非法 → `400` `invalid_request` + `"deviceId 格式不正确。"`；非 GET → 405 + `Allow: GET`（兜底处理器用正则 `^/api/v1/devices/d_[a-f0-9]{32}$` 判 405）。
+- Auth: none. Path parameter `deviceId`.
+- Body: none.
+- Success: `200`.
+- Failure: malformed `deviceId` → `400` `invalid_request` + `"Invalid deviceId format."`; non-GET → 405 + `Allow: GET` (the catch-all handler recognizes `^/api/v1/devices/d_[a-f0-9]{32}$` to emit 405).
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `deviceId` | string | 回显 |
-| `found` | bool | 设备是否存在 |
-| `status` | string | 存在时为设备状态；不存在为 `"unknown"` |
-| `created` | bool | 不存在时 `false` |
+| `deviceId` | string | Echoed back |
+| `found` | bool | Whether the device exists |
+| `status` | string | Device status when it exists; `"unknown"` otherwise |
+| `created` | bool | `false` when the device does not exist |
 | `hasAccount` | bool | `device.AccountID != ""` |
-| `serverTime` | int64 | Unix 秒 |
+| `serverTime` | int64 | Unix seconds |
 
-设备不存在仍返回 200（`found:false`），不报 404。
+A non-existent device still returns 200 with `found:false`, never 404.
 
 ### POST /api/v1/auth/register
 
-- 鉴权：无。请求体上限 16 KiB。成功 `201`。
+- Auth: none. Body limit 16 KiB. Success `201`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `email` | string | 是 | 必须邮箱形态（不能是纯数字历史账号） |
-| `password` | string | 是 | 长度 ≥ 8 且 ≤ 200 |
-| `qq` | string | 是 | 5–12 位纯数字 |
-| `code` | string | 条件 | 仅当站点要求注册邮箱验证时必填（字段名与 `/auth/login/code` 一致） |
+| `email` | string | yes | Must be an e-mail address (not a numeric legacy account) |
+| `password` | string | yes | Length ≥ 8 and ≤ 200 |
+| `qq` | string | yes | 5–12 digits |
+| `code` | string | conditional | Required only when the site enforces e-mail verification at registration (field name matches `/auth/login/code`) |
 
-响应 `data`：`accountId`(string)、`email`(string)、`qq`(string)、`status`(string，实际库状态)、`plans`(array，恒 `[]`)、`message`(string，恒 `"注册成功，账号已可直接登录。购买套餐后即可连接。"`)、`serverTime`(int64)。
+Response `data`: `accountId`(string), `email`(string), `qq`(string), `status`(string, the stored status), `plans`(array, always `[]`), `message`(string, always `"Registration successful. You can sign in right away; purchase a plan to connect."`), `serverTime`(int64).
 
-失败（逐字）：`registration_disabled` + "本站暂未开放注册。"；`rate_limited` + "注册过于频繁，请稍后再试。"；`invalid_request` + 下列之一 ——
-`"请填写正确的邮箱地址。"`（`normalizeAccountID` 失败）、`"请使用邮箱注册。"`（纯数字账号）、`"密码至少 8 位。"`、`"密码过长。"`、`"请填写 5–12 位的 QQ 号 —— 它用于联系你与唯一标识账号。"`、`"该邮箱已注册，请直接登录或找回密码。"`、`"该 QQ 号已绑定其他账号。"`、`"本站暂未开放邀请码。"`、`"邀请码不存在，请核对后重试（它区分大小写，但大小写不影响使用）。"`、`"请先获取并填写邮箱验证码。"`；`forbidden` + `"本站要求邮箱验证后才能注册，但邮件服务当前不可用。请稍后再试，或联系站点管理员。"`；`unauthorized` + `"验证码不正确或已过期，请重新获取。"`；`rate_limited` + `"验证码错误次数过多，请重新获取。"`。
+Failure codes: `registration_disabled` + "Registration is currently closed on this site."; `rate_limited` + "Too many registrations. Please try again later."; `invalid_request` + one of —
+`"Please enter a valid e-mail address."` (`normalizeAccountID` failed), `"Please register with an e-mail address."` (numeric legacy account), `"The password must be at least 8 characters."`, `"The password is too long."`, `"Please enter a 5–12 digit QQ number — it is used to reach you and uniquely identifies your account."`, `"This e-mail is already registered. Please sign in or reset your password."`, `"This QQ number is already bound to another account."`, `"Invite codes are not enabled on this site."`, `"This invite code does not exist. Please double-check it (it is case-sensitive, but case does not affect usage)."`, `"Please request and enter an e-mail verification code first."`; `forbidden` + `"This site requires e-mail verification at registration, but the mail service is currently unavailable. Please try again later or contact the site administrator."`; `unauthorized` + `"The verification code is incorrect or expired. Please request a new one."`; `rate_limited` + `"Too many incorrect verification codes. Please request a new one."`.
 
 ### POST /api/v1/auth/login
 
-- 鉴权：无。请求体上限 16 KiB。成功 `200`。
+- Auth: none. Body limit 16 KiB. Success `200`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `email` | string | 是 | 优先取 `email`；为空则取 `account` |
-| `password` | string | 是 | 空 → `"请填写邮箱与密码。"`；> 200 → `"密码过长。"` |
-| `deviceId` | string | 是 | 必须是 `d_` + 32 位小写 hex |
+| `email` | string | yes | Prefers `email`; falls back to `account` when empty |
+| `password` | string | yes | Empty → `"Please enter your e-mail and password."`; > 200 → `"The password is too long."` |
+| `deviceId` | string | yes | Must be `d_` + 32 lowercase hex |
 
-响应 `data`：
+Response `data`:
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `token` | string | 64 位小写 hex 会话令牌 |
-| `expiresAt` | int64 | Unix 秒，= now + 30 天 |
+| `token` | string | 64-char lowercase hex session token |
+| `expiresAt` | int64 | Unix seconds, = now + 30 days |
 | `account` | object | `email`,`qq`,`planCount`(int),`subscriptionCount`(int),`status`,`logPersist`(bool) |
 | `device` | object | `deviceId`,`status`,`name` |
-| `serverTime` | int64 | Unix 秒（供客户端校准 `ts`） |
+| `serverTime` | int64 | Unix seconds (clients use it to calibrate `ts`) |
 
-失败（逐字）：`invalid_request` + `"请填写正确的邮箱地址。"`/`"请填写邮箱与密码。"`/`"密码过长。"`/`"deviceId 格式不正确。"`；`rate_limited` + `"登录失败次数过多，请 15 分钟后再试。"`；`device_not_active` + `"设备未注册，请重新打开客户端。"`；`device_not_active` + `"该设备已被封禁。"`；`unauthorized` + `"账号或密码不正确。"`（账号不存在与密码错误不区分）；`account_pending` + `"账号已注册成功，正在等待审核。"`；`account_banned` + `BanMessage()`（原因文案，可能追加 `（约 X 后自动解封）`；无原因时为 `"账号已被临时封禁，请稍后再试或联系客服。"`）；`account_disabled` + "该账号已被停用。"；`forbidden` + `"这台设备已经登录过别的账号了。一台设备只能绑定一个账号 —— 请改用你原来的账号登录，或者换一台设备。"`。
+Failure codes: `invalid_request` + `"Please enter a valid e-mail address."` / `"Please enter your e-mail and password."` / `"The password is too long."` / `"Invalid deviceId format."`; `rate_limited` + `"Too many failed sign-in attempts. Please try again in 15 minutes."`; `device_not_active` + `"Device not registered. Please reopen the client."`; `device_not_active` + `"This device has been banned."`; `unauthorized` + `"Incorrect account or password."` (a missing account and a wrong password are indistinguishable); `account_pending` + `"The account is registered and awaiting approval."`; `account_banned` + `BanMessage()` (the reason text, possibly with `(auto-unban in about X)` appended; without a reason it is `"This account is temporarily banned. Try again later or contact support."`); `account_disabled` + "This account has been disabled."; `forbidden` + `"This device has already been signed in with a different account. One device can only be bound to one account — sign in with your original account or use another device."`.
 
 ### POST /api/v1/auth/code
 
-- 鉴权：无。请求体上限 16 KiB。成功 `200`。
+- Auth: none. Body limit 16 KiB. Success `200`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `email` | string | 是 | 用途固定为登录（`purposeLogin`），**不接受**调用方指定 purpose |
+| `email` | string | yes | Purpose is fixed to login (`purposeLogin`); caller-specified purposes are **not** accepted |
 
-响应 `data`：`sent`(bool，恒 `true`)、`message`(string，恒 `"如果该邮箱已注册，验证码已发出，请查收（含垃圾箱）。"`)、`resendAfter`(int，= `EmailCodeResendSeconds()`)、`serverTime`(int64)。
+Response `data`: `sent`(bool, always `true`), `message`(string, always `"If this e-mail is registered, the code has been sent — check your inbox (and spam folder)."`), `resendAfter`(int, = `EmailCodeResendSeconds()`), `serverTime`(int64).
 
-无论邮箱是否注册、是否被限流（IP/重发冷却/每日上限），**响应体与状态码都相同**，且都补齐 `emailCodeResponseFloor = 2s`。
+Regardless of whether the address is registered or rate-limited (IP / resend cooldown / daily cap), **the response body and status code are identical**, and each request is padded to `emailCodeResponseFloor = 2s`.
 
-失败（逐字）：`forbidden` + `"本站没有开启邮箱验证码（或邮件配置不完整）。请改用密码登录，或联系站点管理员。"`；`invalid_request` + `"请填写正确的邮箱地址。"`；`invalid_request` + `"该邮箱已经注册过了，请直接登录，或用「找回密码」重设密码。"`（**仅注册用途**会出现；本端点用的是登录用途，不会命中）。
+Failure: `forbidden` + `"E-mail verification codes are not enabled on this site (or the mail configuration is incomplete). Please sign in with your password or contact the site administrator."`; `invalid_request` + `"Please enter a valid e-mail address."`; `invalid_request` + `"This e-mail is already registered. Please sign in, or reset your password via 'Forgot password'."` (**registration purpose only**; this endpoint uses the login purpose and never hits it).
 
 ### POST /api/v1/auth/login/code
 
-- 鉴权：无。请求体上限 16 KiB。成功 `200`，响应体与密码登录**逐字段一致**。
+- Auth: none. Body limit 16 KiB. Success `200`; the body is **field-for-field identical** to password login.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `email` | string | 是 | 邮箱形态 |
-| `code` | string | 是 | 6 位验证码 |
-| `deviceId` | string | 是 | `d_` + 32 位小写 hex |
+| `email` | string | yes | E-mail form |
+| `code` | string | yes | 6-digit code |
+| `deviceId` | string | yes | `d_` + 32 lowercase hex |
 
-失败（逐字）：`forbidden` + `"本站未开启验证码登录，请用密码登录。"`；`invalid_request` + `"请填写正确的邮箱地址。"`/`"deviceId 格式不正确。"`/`"请填写验证码。"`；`unauthorized` + `"账号不存在，请重新注册。"`/`"验证码不正确或已过期，请重新获取。"`；`rate_limited` + `"验证码错误次数过多，请重新获取。"`；其余门禁错误同密码登录。
+Failure: `forbidden` + `"Code sign-in is not enabled on this site. Please use your password."`; `invalid_request` + `"Please enter a valid e-mail address."` / `"Invalid deviceId format."` / `"Please enter the verification code."`; `unauthorized` + `"This account does not exist. Please register."` / `"The verification code is incorrect or expired. Please request a new one."`; `rate_limited` + `"Too many incorrect verification codes. Please request a new one."`; all other gate errors match password login.
 
 ### POST /api/v1/auth/logout
 
-- 鉴权：`Authorization: Bearer <token>`。
-- 请求体：无（不读 body）。
-- 成功：`200`，`data` = `{"revoked":true,"accountId":"<账号标识>"}`。
-- 失败：无令牌/令牌无效/过期 → `401` `unauthorized`（带 `WWW-Authenticate`）；非 POST → 405。
+- Auth: `Authorization: Bearer <token>`.
+- Body: none (the body is not read).
+- Success: `200`, `data` = `{"revoked":true,"accountId":"<account identifier>"}`.
+- Failure: missing/invalid/expired token → `401` `unauthorized` (with `WWW-Authenticate`); non-POST → 405.
 
 ### GET /api/v1/account
 
-- 鉴权：Bearer。请求体：无。成功 `200`。
+- Auth: Bearer. Body: none. Success `200`.
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `email` | string | 账号标识 |
-| `qq` | string | QQ 号 |
-| `status` | string | 账号状态 |
-| `deviceLimit` | int | 设备数上限 |
-| `activeDevices` | int | 已激活设备数 |
-| `createdAt` | int64 | 注册时间（Unix 秒） |
-| `trafficUsedBytes` | int64 | 该账号全时段上报用量（0 = 还没上报） |
-| `device.deviceId` | string | 当前请求设备 |
-| `device.status` | string | 设备状态 |
-| `device.name` | string | 设备名 |
-| `device.platform` | string | 平台 |
-| `device.activatedAt` | string\|null | **ISO-8601 字符串**（不是 Unix 秒），空值出 `null` |
-| `device.isCurrent` | bool | 是否当前请求设备 |
-| `plans` | array | 见下 |
-| `notice` | string | 无套餐时的提示；有套餐为空串 |
-| `serverTime` | int64 | Unix 秒 |
-| `logPersist` | bool | 服务端是否允许该账号把诊断日志落盘 |
-| `logUploadRequested` | bool | 站长是否要求现在上传日志 |
-| `invite` | object | `omitempty`，`enabled`,`code`,`link`,`invitedCount`(int),`notice`,`inviterReward`,`inviteeReward` |
+| `email` | string | Account identifier |
+| `qq` | string | QQ number |
+| `status` | string | Account status |
+| `deviceLimit` | int | Device limit |
+| `activeDevices` | int | Activated device count |
+| `createdAt` | int64 | Registration time (Unix seconds) |
+| `trafficUsedBytes` | int64 | Reported usage for this account across all time (0 = nothing reported yet) |
+| `device.deviceId` | string | The device making this request |
+| `device.status` | string | Device status |
+| `device.name` | string | Device name |
+| `device.platform` | string | Platform |
+| `device.activatedAt` | string\|null | **ISO-8601 string** (not Unix seconds); empty → `null` |
+| `device.isCurrent` | bool | Whether this is the current device |
+| `plans` | array | See below |
+| `notice` | string | Hint when no plan exists; empty string when plans exist |
+| `serverTime` | int64 | Unix seconds |
+| `logPersist` | bool | Whether the server allows this account to persist diagnostic logs |
+| `logUploadRequested` | bool | Whether the site owner has requested a log upload now |
+| `invite` | object | `omitempty`, `enabled`,`code`,`link`,`invitedCount`(int),`notice`,`inviterReward`,`inviteeReward` |
 
-`plans[]` 字段（顺序即结构体顺序）：`id`(string)、`grantId`(string)、`title`(string)、`planName`(string)、`serviceStatus`(string)、`enabled`(bool)、`expiresAt`(string，RFC3339 UTC，0 时为空串)、`remainingDays`(int\|null)、`trafficLimitBytes`(int64)、`usedBytes`(int64\|null)、`remainingBytes`(int64\|null)、`usedPercent`(float64\|null)、`usageUpdatedAt`(int64\|null)、`deviceLimit`(int)、`activeDevices`(int)、`canConnect`(bool)、`denyReason`(string\|null，**始终存在**)。
+`plans[]` fields (in struct order): `id`(string), `grantId`(string), `title`(string), `planName`(string), `serviceStatus`(string), `enabled`(bool), `expiresAt`(string, RFC3339 UTC; empty when 0), `remainingDays`(int\|null), `trafficLimitBytes`(int64), `usedBytes`(int64\|null), `remainingBytes`(int64\|null), `usedPercent`(float64\|null), `usageUpdatedAt`(int64\|null), `deviceLimit`(int), `activeDevices`(int), `canConnect`(bool), `denyReason`(string\|null, **always present**).
 
-`denyReason` 取值：`"maintenance"`/`"stopped"`/`"disabled"`（服务状态优先）、`"expired"`、`"quota_exceeded"`、`"device_blocked"`、`"device_not_active"`，否则 `null`。
+`denyReason` values: `"maintenance"` / `"stopped"` / `"disabled"` (service status wins), `"expired"`, `"quota_exceeded"`, `"device_blocked"`, `"device_not_active"`, otherwise `null`.
 
-`notice` 取值：有套餐 → `""`；`status=="pending"` → `"账号正在等待审核，通过后重新登录即可连接。"`；否则 → `"还没有可用的套餐，请先购买套餐。"`。
+`notice`: with plans → `""`; `status=="pending"` → `"The account is registered and awaiting approval. You can connect once it is approved."`; otherwise → `"No plan is available yet. Purchase a plan first."`.
 
-副作用：读取本接口会**按需生成**邀请码（`EnsureInviteCode` 幂等）。
+Side effect: reading this endpoint **generates an invite code on demand** (`EnsureInviteCode` is idempotent).
 
-失败：`401` `unauthorized`；`500` `internal_error`；非 GET → 405。
+Failure: `401` `unauthorized`; `500` `internal_error`; non-GET → 405.
 
 ### POST /api/v1/connection/heartbeat
 
-- 鉴权：Bearer。请求体上限 **4096 字节**，且可完全为空；解析失败**不报错**（按无字段处理）。
+- Auth: Bearer. Body limit **4096 bytes**, may be entirely empty; parse failures are **not** errors (treated as no fields).
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `usedBytes` | int64 | 否 | 客户端内核的代理流量累计值（不是差值）；≤0 则不计 |
-| `clientVersion` | string | 否 | 非空则更新设备版本 |
+| `usedBytes` | int64 | no | The client kernel's cumulative proxy traffic (not a delta); ignored when ≤ 0 |
+| `clientVersion` | string | no | Updates the device version when non-empty |
 
-成功 `200`，`data`：
+Success `200`, `data`:
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `addedSeconds` | int64 | 本次累加在线秒数，单次上限 `heartbeatMaxGapSeconds = 180` |
-| `todaySeconds` | int64 | 今日累计在线秒数 |
-| `addedBytes` | int64 | 本次累加流量 |
-| `todayBytes` | int64 | 今日累计流量 |
-| `serverTime` | int64 | Unix 秒 |
+| `addedSeconds` | int64 | Online seconds added this round, capped per call at `heartbeatMaxGapSeconds = 180` |
+| `todaySeconds` | int64 | Today's cumulative online seconds |
+| `addedBytes` | int64 | Traffic added this round |
+| `todayBytes` | int64 | Today's cumulative traffic |
+| `serverTime` | int64 | Unix seconds |
 
-失败：`401` `unauthorized`；`device_not_active` + `"设备信息缺失，请重新登录。"`；非 POST → 405。
+Failure: `401` `unauthorized`; `device_not_active` + `"Device information missing. Please sign in again."`; non-POST → 405.
 
 ### POST /api/v1/config
 
-- 鉴权：Bearer（且 body 的 `deviceId` 必须与令牌绑定设备一致）。请求体上限 16 KiB。成功 `200`。
+- Auth: Bearer (and the body's `deviceId` must equal the token-bound device). Body limit 16 KiB. Success `200`.
 
-请求字段：
+Request fields:
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `deviceId` | string | 是 | 必须等于会话设备，否则 `forbidden` |
-| `planId` | string | 是 | 支持 `g_xxx` 与纯数字字符串（数字会被转成十进制字符串，非科学计数法） |
-| `nonce` | string | 是 | 16..64 字符、仅 hex、一次性 |
-| `ts` | int64 | 是 | Unix 秒；也接受字符串形态 |
-| `format` | string | 否 | `clash`（默认）/ `singbox` / `sing-box` |
-| `node` | string | 否 | 节点选择（由 `clashcfg.ApplyClientSelection` 校验） |
-| `mode` | string | 否 | 模式选择（同上） |
+| `deviceId` | string | yes | Must equal the session device, otherwise `forbidden` |
+| `planId` | string | yes | Accepts `g_xxx` and numeric strings (digits are converted to a decimal string, never scientific notation) |
+| `nonce` | string | yes | 16..64 characters, hex only, single-use |
+| `ts` | int64 | yes | Unix seconds; string form also accepted |
+| `format` | string | no | `clash` (default) / `singbox` / `sing-box` |
+| `node` | string | no | Node selection (validated by `clashcfg.ApplyClientSelection`) |
+| `mode` | string | no | Mode selection (same) |
 
-校验顺序（源码注释声明"顺序不能变"，全部在解密与拉上游之前）：
+Validation order (declared in source as "order must not change"; all before decryption and upstream fetch):
 
-1. `deviceId != session.Device.DeviceID` → `403` `forbidden` + `"请求的设备与登录设备不一致。"`
-2. 设备状态非 `active`：`blocked` → `403` `device_not_active` + `"该设备已被封禁。"`；其它 → `403` `device_not_active`（默认文案）
-3. `ts == 0` → `400` `invalid_request` + `"缺少时间戳。"`；`|now - ts| > 300` → `400` `invalid_request` + `"客户端时间与服务端相差过大，请校准系统时间。"`
-4. `nonce` 长度/字符不合法 → `400` `invalid_request` + `"nonce 格式不正确。"`；重放（`ConsumeNonce` 不新鲜）→ `400` `invalid_request` + `"请求已失效，请重试。"`
-5. `planId` 为空 → `400` `invalid_request` + `"请选择套餐。"`；授权不存在且账号无任何套餐 → `403` `no_plan`；授权存在性问题 → `404` `not_found` + `"套餐不存在或已被撤销。"`
-6. 邀请奖励叠加 → 设备数与在线门禁（`denyToError` 映射：expired → `account_expired`；quota_exceeded → `quota_exceeded`；stopped → `forbidden` + `"该套餐已停止服务。"`；maintenance → `forbidden` + `"该套餐正在维护，请稍后再试。"`；disabled → `forbidden` + `"该套餐已停用。"`；device_not_active → `device_not_active`；device_blocked → `device_not_active` + `"该设备已被封禁。"`；default → `forbidden`）
-7. 在线排队 → 可能 `503` `queue_full`（带排队附加字段）
-8. 拉上游失败 → `502` `upstream_error`；节点/模式输入非法 → `400` `invalid_request` + `err.Error()`；上游其它失败 → `500` `internal_error`
-9. `format` 归一化（小写 + 去空白，空 → `clash`）；`singbox`/`sing-box` 转换失败 → `502` `upstream_error`；未知格式 → `400` `invalid_request` + `服务端不支持配置格式「<format>」。`
+1. `deviceId != session.Device.DeviceID` → `403` `forbidden` + `"The requested device does not match the signed-in device."`
+2. Device status not `active`: `blocked` → `403` `device_not_active` + `"This device has been banned."`; others → `403` `device_not_active` (default message)
+3. `ts == 0` → `400` `invalid_request` + `"Timestamp missing."`; `|now - ts| > 300` → `400` `invalid_request` + `"Your clock deviates too much from the server. Please sync your system time."`
+4. `nonce` length/charset invalid → `400` `invalid_request` + `"Invalid nonce format."`; replay (`ConsumeNonce` not fresh) → `400` `invalid_request` + `"The request has expired. Please retry."`
+5. `planId` empty → `400` `invalid_request` + `"Please select a plan."`; grant missing and the account has no plans at all → `403` `no_plan`; a grant existence problem → `404` `not_found` + `"The plan does not exist or has been revoked."`
+6. Invite rewards applied → device-count and online gates (`denyToError` mapping: expired → `account_expired`; quota_exceeded → `quota_exceeded`; stopped → `forbidden` + `"This plan has been discontinued."`; maintenance → `forbidden` + `"This plan is under maintenance. Please try again later."`; disabled → `forbidden` + `"This plan has been disabled."`; device_not_active → `device_not_active`; device_blocked → `device_not_active` + `"This device has been banned."`; default → `forbidden`)
+7. Online queue → possibly `503` `queue_full` (with the queue's extra fields)
+8. Upstream fetch failure → `502` `upstream_error`; invalid node/mode input → `400` `invalid_request` + `err.Error()`; other upstream failures → `500` `internal_error`
+9. `format` normalized (lowercase + trimmed, empty → `clash`); `singbox`/`sing-box` conversion failure → `502` `upstream_error`; unknown format → `400` `invalid_request` + `The server does not support config format "<format>".`
 
-响应 `data`（字段顺序即 JSON 顺序，全部必出现）：
+Response `data` (field order = JSON order, all always present):
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `alg` | string | 恒 `"x25519-hkdf-sha256-aes256gcm"` |
-| `info` | string | 恒 `"cncp/v1/config"`（HKDF-SHA256 的 info） |
-| `deviceId` | string | 回显 |
-| `planId` | string | 回显（已 TrimSpace 的输入值） |
-| `ephPub` | string | 服务端临时 X25519 公钥，base64(32B) |
-| `iv` | string | AES-GCM nonce，base64(12B) |
-| `tag` | string | AES-GCM 认证标签，base64(16B) |
-| `ciphertext` | string | 配置密文，base64（GCM 无 AAD） |
-| `configHash` | string | `hex(sha256(明文配置))` |
-| `issuedAt` | int64 | Unix 秒（= 本次请求时刻） |
+| `alg` | string | Always `"x25519-hkdf-sha256-aes256gcm"` |
+| `info` | string | Always `"cncp/v1/config"` (HKDF-SHA256 info) |
+| `deviceId` | string | Echoed back |
+| `planId` | string | Echoed back (TrimSpace'd input) |
+| `ephPub` | string | Server ephemeral X25519 public key, base64(32B) |
+| `iv` | string | AES-GCM nonce, base64(12B) |
+| `tag` | string | AES-GCM auth tag, base64(16B) |
+| `ciphertext` | string | Config ciphertext, base64 (GCM without AAD) |
+| `configHash` | string | `hex(sha256(plaintext config))` |
+| `issuedAt` | int64 | Unix seconds (the time of this request) |
 | `expiresAt` | int64 | `issuedAt + 120` |
 | `nodeCount` | int | `len(proxyNames)` |
-| `proxyNames` | []string | 节点名列表 |
-| `appliedNode` | string | 实际生效的节点选择 |
-| `appliedMode` | string | 实际生效的模式选择 |
-| `format` | string | 归一化后的格式 |
-| `serverTime` | int64 | Unix 秒 |
+| `proxyNames` | []string | Node name list |
+| `appliedNode` | string | The actually applied node selection |
+| `appliedMode` | string | The actually applied mode selection |
+| `format` | string | Normalized format |
+| `serverTime` | int64 | Unix seconds |
 
-密钥派生：客户端用自己设备私钥 × `ephPub` 得共享密钥，经 HKDF-SHA256（info = `"cncp/v1/config"`）导出 32 字节 AES-256 密钥，用 `iv` + `tag` 解 `ciphertext`。所有二进制字段均为 `base64.StdEncoding`。`ciphertext` 解出后应校验 `sha256` 与 `configHash` 一致。
+Key derivation: the client computes the shared secret from its device private key × `ephPub`, derives a 32-byte AES-256 key via HKDF-SHA256 (info = `"cncp/v1/config"`), and decrypts `ciphertext` with `iv` + `tag`. All binary fields are `base64.StdEncoding`. After decryption, verify the plaintext `sha256` matches `configHash`.
 
-非 POST → 405（`Allow: POST`）。
+Non-POST → 405 (`Allow: POST`).
 
 ### POST /api/v1/connect-password/verify
 
-- 鉴权：Bearer。请求体上限 16 KiB。成功 `200` → `data` = `{"ok":true}`。
+- Auth: Bearer. Body limit 16 KiB. Success `200` → `data` = `{"ok":true}`.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `password` | string | 否 | 提交的连接密码；服务端 TrimSpace 后恒定时间比较（各自 SHA-256 后 `ConstantTimeCompare`） |
+| `password` | string | no | The submitted connect password; the server TrimSpaces it and compares in constant time (SHA-256 both sides, then `ConstantTimeCompare`) |
 
-功能未开启（设置 `connect_password_enabled` 为假或密码为空）时**恒成功**，客户端可无脑调用。
+When the feature is off (setting `connect_password_enabled` false or the password empty) the endpoint **always succeeds**; clients may call it unconditionally.
 
-失败：`403` `connect_password_invalid` + `"连接密码不正确，请重新输入。"`；`429` `rate_limited` + `"密码错误次数过多，请稍后再试。"`；`401` `unauthorized`；非 POST → 405。
+Failure: `403` `connect_password_invalid` + `"Incorrect connect password. Please try again."`; `429` `rate_limited` + `"Too many incorrect passwords. Please try again later."`; `401` `unauthorized`; non-POST → 405.
 
 ### POST /api/v1/report
 
-- 鉴权：Bearer。请求体上限 96 KiB。成功 **202**。
+- Auth: Bearer. Body limit 96 KiB. Success **202**.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `platform` | string | 否 | 原样入库 |
-| `clientVersion` | string | 否 | 原样入库 |
-| `stage` | string | 否 | 代码未校验取值，原样入库 |
-| `message` | string | 否 | 服务端再次 `ScrubReport` 脱敏；**不做长度截断**（截断在存储侧按条数保留最近 N 条） |
+| `platform` | string | no | Stored verbatim |
+| `clientVersion` | string | no | Stored verbatim |
+| `stage` | string | no | Not validated by the code; stored verbatim |
+| `message` | string | no | Sanitized again server-side via `ScrubReport`; **no length truncation** (storage keeps the most recent N entries) |
 
-响应 `data`：`accepted`(bool，恒 `true`)、`serverTime`(int64)；超限时额外 `dropped`(bool，`true`) —— 仍然 202，不写库。
+Response `data`: `accepted`(bool, always `true`), `serverTime`(int64); when over the limit, additionally `dropped`(bool, `true`) — still 202, nothing written.
 
-失败：`401` `unauthorized`；`500` `internal_error`；非 POST → 405。
+Failure: `401` `unauthorized`; `500` `internal_error`; non-POST → 405.
 
 ### POST /api/v1/log
 
-- 鉴权：Bearer，且账号需被授权（`accounts.log_enabled`）。请求体上限 768 KiB。
+- Auth: Bearer, and the account must be authorized (`accounts.log_enabled`). Body limit 768 KiB.
 
-| 字段 | 类型 | 必填 | 说明 |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `platform` | string | 否 | 原样存 |
-| `clientVersion` | string | 否 | 原样存 |
-| `content` | string | 是 | 整份日志正文；截断到 `MaxClientLogBytes = 512 * 1024` |
+| `platform` | string | no | Stored verbatim |
+| `clientVersion` | string | no | Stored verbatim |
+| `content` | string | yes | The whole log body; truncated to `MaxClientLogBytes = 512 * 1024` |
 
-成功 `200`，`data` = `{"saved":true,"sizeBytes":<int，截断后长度>,"serverTime":<int64>}`。
+Success `200`, `data` = `{"saved":true,"sizeBytes":<int, truncated length>,"serverTime":<int64>}`.
 
-失败：`403` `forbidden` + `"该账号没有被授权上传日志。"`；`400` `invalid_request` + `"日志内容为空。"`；`401` `unauthorized`；非 POST → **404** `not_found`（该路径不在 `exportedRoutes` 表里，方法不符会落到兜底 404，而不是 405 —— 代码即如此）。
+Failure: `403` `forbidden` + `"This account is not authorized to upload logs."`; `400` `invalid_request` + `"The log content is empty."`; `401` `unauthorized`; non-POST → **404** `not_found` (this path is not in the `exportedRoutes` table, so a wrong method falls into the catch-all 404 rather than 405 — that is how the code behaves).
 
-### 兜底 GET/POST/... /api/v1/*
+### Catch-all GET/POST/... /api/v1/*
 
-`mux.HandleFunc("/api/v1/", h.handleNotFound)`：
+`mux.HandleFunc("/api/v1/", h.handleNotFound)`:
 
-1. 去掉末尾 `/` 后查 `exportedRoutes`（`/api/v1/meta`、`/api/v1/plans`、`/api/v1/stats`、`/api/v1/devices/register`、`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/code`、`/api/v1/auth/login/code`、`/api/v1/auth/logout`、`/api/v1/account`、`/api/v1/connection/heartbeat`、`/api/v1/config`、`/api/v1/report`）：命中但方法不符 → `405` + `Allow` + `method_not_allowed`。
-2. 命中 `^/api/v1/devices/d_[a-f0-9]{32}$` 但方法不是 GET → `405` + `Allow: GET`。
-3. 其余 → `404` `not_found` + `"资源不存在。"`。
+1. Strip the trailing `/` and look up `exportedRoutes` (`/api/v1/meta`, `/api/v1/plans`, `/api/v1/stats`, `/api/v1/devices/register`, `/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/code`, `/api/v1/auth/login/code`, `/api/v1/auth/logout`, `/api/v1/account`, `/api/v1/connection/heartbeat`, `/api/v1/config`, `/api/v1/report`): a hit with the wrong method → `405` + `Allow` + `method_not_allowed`.
+2. A match on `^/api/v1/devices/d_[a-f0-9]{32}$` with a non-GET method → `405` + `Allow: GET`.
+3. Anything else → `404` `not_found` + `"The resource does not exist."`
 
-因此 `/api/v1/log`、`/api/v1/connect-password/verify` 在方法用错时得到的是 **404 JSON**，不是 405（源码事实，非推测）。
+Therefore `/api/v1/log` and `/api/v1/connect-password/verify` return **404 JSON** (not 405) when the method is wrong — a fact of the source, not an assumption.
 
-## 关键示例
+## Examples
 
-### 3.1 取设备公钥注册 + 登录（客户端首启）
+### 3.1 Device registration + sign-in (client first run)
 
 ```bash
 curl -sS -X POST "https://your-site.example/api/v1/devices/register" \
@@ -497,25 +496,25 @@ curl -sS -X POST "https://your-site.example/api/v1/devices/register" \
 {"ok":true,"data":{"deviceId":"d_0123456789abcdef0123456789abcdef","status":"pending","created":true,"serverTime":1760000000}}
 ```
 
-### 3.2 取配置（加密信封）
+### 3.2 Fetching config (encrypted envelope)
 
 ```bash
 curl -sS -X POST "https://your-site.example/api/v1/config" \
 -H "Authorization: Bearer $TOKEN" \
---data-binary '{"deviceId":"d_0123456789abcdef0123456789abcdef","planId":"g_7","nonce":"9f2c4a1b8e3d5f60718293a4b5c6d7e8","ts":1760000000,"format":"clash","mode":"rule","node":"香港 01"}'
+--data-binary '{"deviceId":"d_0123456789abcdef0123456789abcdef","planId":"g_7","nonce":"9f2c4a1b8e3d5f60718293a4b5c6d7e8","ts":1760000000,"format":"clash","mode":"rule","node":"HK 01"}'
 ```
 
 ```json
-{"ok":true,"data":{"alg":"x25519-hkdf-sha256-aes256gcm","info":"cncp/v1/config","deviceId":"d_0123456789abcdef0123456789abcdef","planId":"g_7","ephPub":"<base64 32B>","iv":"<base64 12B>","tag":"<base64 16B>","ciphertext":"<base64>","configHash":"<hex sha256>","issuedAt":1760000000,"expiresAt":1760000120,"nodeCount":42,"proxyNames":["香港 01","日本 02"],"appliedNode":"香港 01","appliedMode":"rule","format":"clash","serverTime":1760000000}}
+{"ok":true,"data":{"alg":"x25519-hkdf-sha256-aes256gcm","info":"cncp/v1/config","deviceId":"d_0123456789abcdef0123456789abcdef","planId":"g_7","ephPub":"<base64 32B>","iv":"<base64 12B>","tag":"<base64 16B>","ciphertext":"<base64>","configHash":"<hex sha256>","issuedAt":1760000000,"expiresAt":1760000120,"nodeCount":42,"proxyNames":["HK 01","JP 02"],"appliedNode":"HK 01","appliedMode":"rule","format":"clash","serverTime":1760000000}}
 ```
 
-### 3.3 在线已满
+### 3.3 Site at capacity
 
 ```json
-{"ok":false,"error":{"code":"queue_full","message":"当前在线已满（200/200），你排在第 3 位（共 7 台设备在等），请稍后重试。","queuePosition":3,"queueSize":7,"online":200,"limit":200,"retryAfterSeconds":30}}
+{"ok":false,"error":{"code":"queue_full","message":"The site is at capacity (200/200). You are number 3 in line among 7 waiting devices; please try again shortly.","queuePosition":3,"queueSize":7,"online":200,"limit":200,"retryAfterSeconds":30}}
 ```
 
-### 3.4 方法用错
+### 3.4 Wrong method
 
 ```bash
 curl -sS -i -X GET "https://your-site.example/api/v1/auth/logout"
@@ -527,46 +526,45 @@ Allow: POST
 ```
 
 ```json
-{"ok":false,"error":{"code":"method_not_allowed","message":"请求方法不允许。"}}
+{"ok":false,"error":{"code":"method_not_allowed","message":"Request method not allowed."}}
 ```
 
 ---
 
 ---
 
-## 静态资源
+## Static assets
 
 
-客户端登录页背景图与存活探针，不需要登录。
+The client sign-in background images and the liveness probe. No authentication.
 
 
+Returns the site's configured background image (used on the client sign-in page).
 
-返回当前站点配置的背景图（客户端登录页用）。
-
-| 项 | 说明 |
+| Item | Meaning |
 |---|---|
-| 鉴权 | 无 |
-| 方法 | `GET` / `HEAD` |
-| 成功 | `200` + 图片字节；未配置背景图时 `404` |
+| Auth | none |
+| Method | `GET` / `HEAD` |
+| Success | `200` + image bytes; `404` when no background image is configured |
 
 ### GET /healthz
 
-存活探针。`200`，正文 `ok\n`，`Content-Type: text/plain; charset=utf-8`。
-不需要任何凭据，可以直接接给监控。
+Liveness probe. `200`, body `ok\n`, `Content-Type: text/plain; charset=utf-8`.
+Requires no credentials and can be wired straight into monitoring.
 
 ---
 
 ---
 
-## 附录：速查
+## Appendix: quick reference
 
-| 接口组 | 前缀 | 鉴权 | 封套 |
+| Group | Prefix | Auth | Envelope |
 |---|---|---|---|
-| 客户端协议 | `/api/v1` | 客户端会话（除公开端点） | `{"ok":…,"data":…}` |
-| 静态资源 | `/bg`、`/healthz` | 无 | 图片 / 纯文本 |
+| Client protocol | `/api/v1` | client session (except public endpoints) | `{"ok":…,"data":…}` |
+| Static assets | `/bg`, `/healthz` | none | image / plain text |
 
-| 我该用哪个 | 场景 |
+| Which one should I use | Scenario |
 |---|---|
-| `/api/v1` | 写客户端、做第三方登录接入 |
-| `/bg` | 登录页背景图 |
-| `/healthz` | 存活探针，接监控 |
+| `/api/v1` | Writing a client, third-party sign-in integration |
+| `/bg` | Sign-in page background image |
+| `/healthz` | Liveness probe, hook into monitoring |

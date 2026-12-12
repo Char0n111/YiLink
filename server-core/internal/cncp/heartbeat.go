@@ -103,7 +103,7 @@ func (s *Service) RecordHeartbeatWith(
 		deviceID = session.Device.DeviceID
 	}
 	if deviceID == "" {
-		return HeartbeatResult{}, FailWith(CodeDeviceNotActive, "设备信息缺失，请重新登录。")
+		return HeartbeatResult{}, FailWith(CodeDeviceNotActive, "Device information missing. Please sign in again.")
 	}
 
 	now := time.Now()

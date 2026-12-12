@@ -74,7 +74,7 @@ const (
 // 不构成对某个邮箱的探测。
 //
 // ⚠️ 注册用途**不用**这句话：见 emailCodeAlreadyRegisteredMessage 的说明。
-const emailCodeGenericSentMessage = "如果该邮箱已注册，验证码已发出，请查收（含垃圾箱）。"
+const emailCodeGenericSentMessage = "If this e-mail is registered, the code has been sent — check your inbox (and spam folder)."
 
 // emailCodeRegisterSentMessage 是注册用途下发成功后的提示。
 const emailCodeRegisterSentMessage = "验证码已发出，请查收（含垃圾箱），并在 10 分钟内完成注册。"
@@ -92,7 +92,7 @@ const emailCodeRegisterSentMessage = "验证码已发出，请查收（含垃圾
 // 为什么注册不上。既然提交时一定会说，那么在"获取验证码"这一步就说明白
 // 只是把同一句话提前了几秒，**不构成新的信息泄露**，而用户少等一个
 // 永远收不到的验证码。
-const emailCodeAlreadyRegisteredMessage = "该邮箱已经注册过了，请直接登录，或用「找回密码」重设密码。"
+const emailCodeAlreadyRegisteredMessage = "This e-mail is already registered. Please sign in, or reset your password via 'Forgot password'."
 
 // EmailCodeRequest 是"给我发一个验证码"。
 type EmailCodeRequest struct {
@@ -110,13 +110,13 @@ type EmailCodeRequest struct {
 func (s *Service) RequestEmailCode(request EmailCodeRequest) error {
 	if !s.MailConfigured() {
 		return FailWith(CodeForbidden,
-			"本站没有开启邮箱验证码（或邮件配置不完整）。请改用密码登录，或联系站点管理员。")
+			"E-mail verification codes are not enabled on this site (or the mail configuration is incomplete). Please sign in with your password or contact the site administrator.")
 	}
 
 	email, err := normalizeAccountID(request.Email)
 	if err != nil || isDigits(email) {
 		// 格式不对。这里**可以**直接报错：它与"某个邮箱是否存在"无关。
-		return FailWith(CodeInvalidRequest, "请填写正确的邮箱地址。")
+		return FailWith(CodeInvalidRequest, "Please enter a valid e-mail address.")
 	}
 
 	started := time.Now()
@@ -442,14 +442,14 @@ func hashEmailCode(email, purpose, code string) string {
 func (s *Service) verifyEmailCode(email, purpose, code string) error {
 	code = strings.TrimSpace(code)
 	if code == "" {
-		return FailWith(CodeInvalidRequest, "请填写验证码。")
+		return FailWith(CodeInvalidRequest, "Please enter the verification code.")
 	}
 
 	now := time.Now().Unix()
 
 	record, err := s.store.LatestEmailCode(email, purpose)
 	if errors.Is(err, store.ErrNotFound) {
-		return FailWith(CodeUnauthorized, "验证码不正确或已过期，请重新获取。")
+		return FailWith(CodeUnauthorized, "The verification code is incorrect or expired. Please request a new one.")
 	}
 	if err != nil {
 		return Wrap(CodeInternalError, err)
@@ -460,7 +460,7 @@ func (s *Service) verifyEmailCode(email, purpose, code string) error {
 			slog.Warn("作废验证码失败", "error", err)
 		}
 
-		return FailWith(CodeRateLimited, "验证码错误次数过多，请重新获取。")
+		return FailWith(CodeRateLimited, "Too many incorrect verification codes. Please request a new one.")
 	}
 
 	// 过期的码直接作废，避免它一直挂在"最近一条"的位置上
@@ -470,7 +470,7 @@ func (s *Service) verifyEmailCode(email, purpose, code string) error {
 			slog.Warn("作废过期验证码失败", "error", err)
 		}
 
-		return FailWith(CodeUnauthorized, "验证码不正确或已过期，请重新获取。")
+		return FailWith(CodeUnauthorized, "The verification code is incorrect or expired. Please request a new one.")
 	}
 
 	matched, err := s.store.VerifyEmailCode(record.ID, hashEmailCode(email, purpose, code), now)
@@ -479,7 +479,7 @@ func (s *Service) verifyEmailCode(email, purpose, code string) error {
 	}
 
 	if !matched {
-		return FailWith(CodeUnauthorized, "验证码不正确或已过期，请重新获取。")
+		return FailWith(CodeUnauthorized, "The verification code is incorrect or expired. Please request a new one.")
 	}
 
 	return nil
@@ -505,16 +505,16 @@ type CodeLoginRequest struct {
 // 密码登录生效了、验证码登录没生效 —— 而两条都在线上跑着。
 func (s *Service) LoginByCode(ctx context.Context, request CodeLoginRequest) (LoginResult, error) {
 	if !s.MailConfigured() {
-		return LoginResult{}, FailWith(CodeForbidden, "本站未开启验证码登录，请用密码登录。")
+		return LoginResult{}, FailWith(CodeForbidden, "Code sign-in is not enabled on this site. Please use your password.")
 	}
 
 	email, err := normalizeAccountID(request.Email)
 	if err != nil || isDigits(email) {
-		return LoginResult{}, FailWith(CodeInvalidRequest, "请填写正确的邮箱地址。")
+		return LoginResult{}, FailWith(CodeInvalidRequest, "Please enter a valid e-mail address.")
 	}
 
 	if !cncpcrypto.ValidDeviceID(request.DeviceID) {
-		return LoginResult{}, FailWith(CodeInvalidRequest, "deviceId 格式不正确。")
+		return LoginResult{}, FailWith(CodeInvalidRequest, "Invalid deviceId format.")
 	}
 
 	// 与密码登录共用限速 key，并且**共用同一个计数器**：
@@ -536,7 +536,7 @@ func (s *Service) LoginByCode(ctx context.Context, request CodeLoginRequest) (Lo
 		// 正常走不到：验证码只发给已存在的账号。除非账号在拿到码之后被删了。
 		s.recordLoginFailure(rateKey)
 
-		return LoginResult{}, FailWith(CodeUnauthorized, "账号不存在，请重新注册。")
+		return LoginResult{}, FailWith(CodeUnauthorized, "This account does not exist. Please register.")
 	}
 	if err != nil {
 		return LoginResult{}, Wrap(CodeInternalError, err)
@@ -714,14 +714,14 @@ func (s *Service) ResetPasswordByCode(request ResetPasswordRequest) error {
 
 	email, err := normalizeAccountID(request.Email)
 	if err != nil || isDigits(email) {
-		return FailWith(CodeInvalidRequest, "请填写正确的邮箱地址。")
+		return FailWith(CodeInvalidRequest, "Please enter a valid e-mail address.")
 	}
 
 	if len(request.NewPassword) < 8 {
-		return FailWith(CodeInvalidRequest, "密码至少 8 位。")
+		return FailWith(CodeInvalidRequest, "The password must be at least 8 characters.")
 	}
 	if len(request.NewPassword) > 200 {
-		return FailWith(CodeInvalidRequest, "密码过长。")
+		return FailWith(CodeInvalidRequest, "The password is too long.")
 	}
 
 	// 与登录共用 IP+邮箱 的失败计数：否则这里就成了"不限次数试验证码"的入口。

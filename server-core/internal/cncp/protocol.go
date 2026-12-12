@@ -115,37 +115,37 @@ type errorDefinition struct {
 // "请联系站长开通" 对用户毫无意义 —— 他既不知道谁是站长，也不知道去哪找。
 // 该说清楚的只有一件事：下一步该做什么（买套餐 / 移除设备 / 稍后重试）。
 var errorTable = map[ErrorCode]errorDefinition{
-	CodeInvalidRequest:     {http.StatusBadRequest, "请求参数不正确。"},
-	CodeUnauthorized:       {http.StatusUnauthorized, "登录状态无效或已过期。"},
-	CodeForbidden:          {http.StatusForbidden, "没有权限执行该操作。"},
-	CodeDeviceNotActive:    {http.StatusForbidden, "该设备尚未激活，请重新登录后再试。"},
-	CodeDeviceLimitReached: {http.StatusForbidden, "设备数量已达上限，请移除不用的设备后重试。"},
-	CodeQueueFull:          {http.StatusServiceUnavailable, "站点当前在线人数已满，请稍后重试。"},
-	CodeAccountPending:     {http.StatusForbidden, "账号正在等待审核，通过后重新登录即可。"},
-	CodeAccountDisabled:    {http.StatusForbidden, "该账号已被停用。"},
+	CodeInvalidRequest:     {http.StatusBadRequest, "Invalid request parameters."},
+	CodeUnauthorized:       {http.StatusUnauthorized, "The session is invalid or has expired."},
+	CodeForbidden:          {http.StatusForbidden, "You are not allowed to perform this operation."},
+	CodeDeviceNotActive:    {http.StatusForbidden, "This device is not activated yet. Please sign in again."},
+	CodeDeviceLimitReached: {http.StatusForbidden, "The device limit has been reached. Remove unused devices and try again."},
+	CodeQueueFull:          {http.StatusServiceUnavailable, "The site is at its online-capacity limit. Please try again later."},
+	CodeAccountPending:     {http.StatusForbidden, "The account is awaiting approval. Sign in again once it is approved."},
+	CodeAccountDisabled:    {http.StatusForbidden, "This account has been disabled."},
 	CodeAccountBanned: {http.StatusForbidden,
-		"账号已被临时封禁，请稍后再试或联系客服。"},
-	CodeAccountExpired:       {http.StatusForbidden, "套餐已到期，续费后即可继续使用。"},
-	CodeQuotaExceeded:        {http.StatusForbidden, "流量额度已用完，续费后即可继续使用。"},
-	CodeNoPlan:               {http.StatusForbidden, "还没有可用的套餐，请先购买套餐。"},
-	CodeQQRequired:           {http.StatusForbidden, "请先在个人资料里绑定 QQ 号。"},
-	CodeNotFound:             {http.StatusNotFound, "资源不存在。"},
-	CodeRateLimited:          {http.StatusTooManyRequests, "操作过于频繁，请稍后再试。"},
-	CodeRegistrationDisabled: {http.StatusForbidden, "本站暂未开放注册。"},
-	CodeUpstreamError:        {http.StatusBadGateway, "订阅源暂时不可用。"},
-	CodeInternalError:        {http.StatusInternalServerError, "服务器内部错误。"},
+		"This account is temporarily banned. Try again later or contact support."},
+	CodeAccountExpired:       {http.StatusForbidden, "The plan has expired. Renew to continue."},
+	CodeQuotaExceeded:        {http.StatusForbidden, "The traffic quota is exhausted. Renew to continue."},
+	CodeNoPlan:               {http.StatusForbidden, "No plan is available yet. Purchase a plan first."},
+	CodeQQRequired:           {http.StatusForbidden, "Please bind a QQ number in your profile first."},
+	CodeNotFound:             {http.StatusNotFound, "The resource does not exist."},
+	CodeRateLimited:          {http.StatusTooManyRequests, "Too many attempts. Please try again later."},
+	CodeRegistrationDisabled: {http.StatusForbidden, "Registration is currently closed on this site."},
+	CodeUpstreamError:        {http.StatusBadGateway, "The upstream subscription source is temporarily unavailable."},
+	CodeInternalError:        {http.StatusInternalServerError, "Internal server error."},
 	// 连接密码错误用 403（不是 401）：401 会让客户端误判成"登录失效"。
-	CodeConnectPasswordInvalid: {http.StatusForbidden, "连接密码不正确，请重新输入。"},
+	CodeConnectPasswordInvalid: {http.StatusForbidden, "Incorrect connect password. Please try again."},
 	// 文案里不出现「管理员」这类称呼：用户既不知道谁是、也不知道去哪找。
 	// 该给的只有下一步动作（见 wording_test.go 钉住的那条规矩）。
 	CodeAPIQuotaExceeded: {http.StatusTooManyRequests,
-		"API 调用次数已用完，请等下一个周期自动恢复，或提高额度后重试。"},
+		"The API quota is exhausted. It resets next cycle, or raise the quota and retry."},
 	// 文案指向"买一档支持 API 的套餐"——那是用户唯一能自己执行的动作。
 	CodeAPIPlanRequired: {http.StatusForbidden,
-		"当前套餐不支持 API 调用，请购买或开通支持 API 的套餐后再试。"},
+		"The current plan does not include API access. Purchase or enable an API-capable plan and retry."},
 	// 站点级关闭：告诉调用方"不是你的问题"，别去反复换 Key。
 	CodeAPIDisabled: {http.StatusForbidden,
-		"本站已关闭开发者 API。"},
+		"The developer API is disabled on this site."},
 }
 
 // StatusOf 返回错误码对应的 HTTP 状态。未知码按 internal_error 处理 ——
@@ -319,7 +319,7 @@ func WriteMethodNotAllowed(writer http.ResponseWriter, allowed ...string) {
 		OK: false,
 		Error: &errorEnvelope{
 			Code:    CodeMethodNotAllowed,
-			Message: "请求方法不允许。",
+			Message: "Request method not allowed.",
 		},
 	})
 }

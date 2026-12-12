@@ -852,32 +852,32 @@ func (h *Handler) readJSONLimit(
 	defer request.Body.Close()
 
 	if request.ContentLength > limit {
-		WriteError(writer, FailWith(CodeInvalidRequest, "请求内容过大。"))
+		WriteError(writer, FailWith(CodeInvalidRequest, "Request body too large."))
 
 		return nil, false
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(request.Body, limit+1))
 	if err != nil {
-		WriteError(writer, FailWith(CodeInvalidRequest, "无法读取请求内容。"))
+		WriteError(writer, FailWith(CodeInvalidRequest, "Unable to read the request body."))
 
 		return nil, false
 	}
 	if int64(len(raw)) > limit {
-		WriteError(writer, FailWith(CodeInvalidRequest, "请求内容过大。"))
+		WriteError(writer, FailWith(CodeInvalidRequest, "Request body too large."))
 
 		return nil, false
 	}
 
 	if len(strings.TrimSpace(string(raw))) == 0 {
-		WriteError(writer, FailWith(CodeInvalidRequest, "请求体必须是 JSON。"))
+		WriteError(writer, FailWith(CodeInvalidRequest, "The request body must be JSON."))
 
 		return nil, false
 	}
 
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		WriteError(writer, FailWith(CodeInvalidRequest, "JSON 格式不正确。"))
+		WriteError(writer, FailWith(CodeInvalidRequest, "Malformed JSON."))
 
 		return nil, false
 	}
